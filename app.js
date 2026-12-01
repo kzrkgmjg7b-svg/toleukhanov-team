@@ -165,6 +165,19 @@ function galleryList() {
 function busy() { var a = document.activeElement; return a && ($("main").contains(a) || $("sheet").contains(a)) && (a.tagName === "INPUT" || a.tagName === "SELECT"); }
 function seasonSel() { return '<select data-c="ss">' + seasons().map(function (s) { return '<option' + (s === season ? " selected" : "") + ' value="' + s + '">Сезон ' + s + '</option>'; }).join("") + '</select>'; }
 function kidOpts() { return kids.map(function (k) { return '<option value="' + esc(k.id) + '">' + esc(k.name) + '</option>'; }).join(""); }
+// Выбор в «добавить результат» запоминается для каждого соревнования, чтобы не сбрасывался после «+».
+var selR = {};
+function freeKids(c) { return kids.filter(function (k) { return !(c.results || {}).hasOwnProperty(k.id); }).sort(function (a, b) { return String(a.name).localeCompare(String(b.name), "ru"); }); }
+function resultRow(c) {
+  var free = freeKids(c), s = selR[c.id] || {};
+  if (!free.length) return '<p class="mut">Все ученики уже добавлены в это соревнование.</p>';
+  if (!free.some(function (k) { return k.id === s.k; })) s.k = free[0].id;
+  selR[c.id] = s;
+  var places = [["1", "1 место"], ["2", "2 место"], ["3", "3 место"], ["0", "Участие"]];
+  return '<div class="row"><select data-r="k' + esc(c.id) + '">' + free.map(function (k) { return '<option value="' + esc(k.id) + '"' + (k.id === s.k ? " selected" : "") + '>' + esc(k.name) + '</option>'; }).join("") + '</select>' +
+    '<select data-r="p' + esc(c.id) + '" style="max-width:120px">' + places.map(function (p) { return '<option value="' + p[0] + '"' + (String(s.p || "1") === p[0] ? " selected" : "") + '>' + p[1] + '</option>'; }).join("") + '</select>' +
+    '<button data-a="addres" data-c="' + esc(c.id) + '">+</button></div>';
+}
 
 function rankedFor(s) {
   var arr = kids.map(function (k) { return {k: k, t: total(k, s)}; }).sort(function (a, b) { return b.t - a.t || String(a.k.name).localeCompare(String(b.k.name)); });
@@ -224,7 +237,7 @@ function vH() {
     h += '<div class="card"><h3>' + esc(c.name) + '</h3><div class="mut">' + esc(c.date) + '</div>';
     if ((c.photos || []).length) h += '<div class="ph">' + c.photos.map(function (p, i) { var u = photoUrl(p); return '<div class="phi"><img loading="lazy" alt="" src="' + esc(u) + '" data-a="zoom" data-c="' + esc(c.id) + '" data-i="' + i + '">' + (canEdit ? '<button class="phx" data-a="delphoto" data-c="' + esc(c.id) + '" data-p="' + esc(p) + '" aria-label="Удалить фото">✕</button>' : "") + '</div>'; }).join("") + '</div>';
     h += res.map(function (id) { var k = kids.find(function (x) { return x.id === id; }); return k ? '<div class="j"><span>' + esc(k.name) + '</span><span>' + pl(c.results[id]) + (canEdit ? ' <button class="x" data-a="rr" data-c="' + esc(c.id) + '" data-k="' + esc(id) + '">✕</button>' : "") + '</span></div>' : ""; }).join("");
-    if (canEdit) h += '<div class="row"><select data-r="k' + esc(c.id) + '">' + kidOpts() + '</select><select data-r="p' + esc(c.id) + '"><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="0">Участие</option></select><button data-a="addres" data-c="' + esc(c.id) + '">+</button></div><div class="row"><label class="up">📷 Добавить фото<input type="file" accept="image/*" multiple data-c="photo" data-id="' + esc(c.id) + '"></label><button class="g" data-a="delcomp" data-c="' + esc(c.id) + '">Удалить</button></div>';
+    if (canEdit) h += resultRow(c) + '<div class="row"><label class="up">📷 Добавить фото<input type="file" accept="image/*" multiple data-c="photo" data-id="' + esc(c.id) + '"></label><button class="g" data-a="delcomp" data-c="' + esc(c.id) + '">Удалить</button></div>';
     h += '</div>';
   });
   return h;
@@ -261,7 +274,10 @@ function render() {
   else if (state === "loading") m = '<p class="mut">Загрузка…</p>';
   else if (state === "error") m = msg("Не удалось загрузить данные", "Проверьте интернет и обновите страницу. Если вы тренер и ошибка не проходит — откройте supabase.com: бесплатный проект мог «уснуть», нажмите там Restore.", true);
   else m = tab === "r" ? vR() : tab === "j" ? vJ() : vH();
+  // Сохраняем место прокрутки, чтобы страница не прыгала вверх после сохранения
+  var keepY = window.scrollY;
   main.innerHTML = m;
+  if (!anim && window.scrollY !== keepY) window.scrollTo(0, keepY);
   if (anim) {
     // Блоки появляются по очереди и выезжают с той стороны, куда переключили вкладку.
     main.style.setProperty("--dx", (tabDir * 28) + "px");
@@ -515,7 +531,17 @@ document.addEventListener("click", function (e) {
     q.then(function (r) { if (r.error) { console.error(r.error); alert("Не удалось сохранить оплату." + (/payments/.test(r.error.message) ? "\nЗапустите в Supabase файл обновление-оплата.sql" : "")); reload(); } });
   }
   else if (a === "addcomp") { var nm = $("cn").value.trim(), dt = $("cd").value; if (nm && dt) save(sb.from("comps").insert({name: nm, date: dt})); }
-  else if (a === "addres") { var c = cc(d.c), kid = document.querySelector('[data-r="k' + d.c + '"]').value, p = +document.querySelector('[data-r="p' + d.c + '"]').value; if (c && kid) { var r = Object.assign({}, c.results); r[kid] = p; save(sb.from("comps").update({results: r}).eq("id", c.id)); } }
+  else if (a === "addres") {
+    var c = cc(d.c), ks = document.querySelector('[data-r="k' + d.c + '"]'), ps = document.querySelector('[data-r="p' + d.c + '"]');
+    if (c && ks && ks.value) {
+      var kid = ks.value, p = +ps.value, r = Object.assign({}, c.results); r[kid] = p;
+      // Сразу ставим в списке следующего по алфавиту ребёнка, место оставляем как было
+      var free = freeKids(c), ix = free.findIndex(function (k) { return k.id === kid; }), next = free[ix + 1] || free[ix - 1];
+      selR[c.id] = {k: next ? next.id : null, p: String(p)};
+      c.results = r; render(); // показываем сразу, не дожидаясь базы
+      save(sb.from("comps").update({results: r}).eq("id", c.id));
+    }
+  }
   else if (a === "rr") { var c2 = cc(d.c); if (c2) { var r2 = Object.assign({}, c2.results); delete r2[d.k]; save(sb.from("comps").update({results: r2}).eq("id", c2.id)); } }
   else if (a === "delphoto") {
     var c3 = cc(d.c);
@@ -568,6 +594,7 @@ document.addEventListener("change", function (e) {
   else if (c === "jd") { jd = t.value || today(); render(); }
   else if (c === "jm") { jm = t.value || jm; t.blur(); render(); }
   else if (c === "onlydebt") { onlyDebt = t.checked; t.blur(); render(); }
+  else if (t.dataset.r) { var rid = t.dataset.r.slice(1); selR[rid] = selR[rid] || {}; selR[rid][t.dataset.r.charAt(0)] = t.value; }
   else if (c === "photo" && t.files.length && canEdit) { var files = Array.prototype.slice.call(t.files); t.blur(); uploadPhotos(t.dataset.id, files, t.parentNode); }
   else if (c === "galphoto" && t.files.length && canEdit) { var gf = Array.prototype.slice.call(t.files); t.blur(); uploadGallery(gf, t.parentNode); }
   else if (t.dataset.pf && canEdit) {
