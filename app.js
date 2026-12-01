@@ -7,7 +7,17 @@ var BUCKET = "photos";
 var sb = null, state = "loading"; // loading | ready | error | noconfig | badkey | nolib
 var user = null, canEdit = false;
 var kids = [], comps = [], att = {}, cfg = {p1: 10, p2: 7, p3: 5, part: 2, month: 5, since: ""};
-var tab = "r", season, openId = null, loginOpen = false, zoomUrl = null, pend = 0, jd, jm, lastSheet = "";
+var tab = "r", season, openId = null, loginOpen = false, zoom = null, pend = 0, jd, jm, lastSheet = "", lastLb = "";
+// Анимации: animNext — проиграть появление при следующей отрисовке (смена вкладки, сезона, первая загрузка).
+var TABS = ["r", "j", "h"], animNext = true, tabDir = 0;
+// Страницы: "h" — главная, "s" — «Ученикам» (адрес …/#students). gallery — фото галереи из таблицы gallery.
+var page = "h", gallery = [], WA = "77757068548", topSeen = false, topPlayed = false;
+// Цена абонемента (тренер меняет на сайте; хранится в таблице config, строка "prices").
+var prices = {price: 15000, lessons: 12};
+function money(n) { return String(Math.round(+n || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, " "); }
+function openWA(text) { window.open("https://wa.me/" + WA + "?text=" + encodeURIComponent(text), "_blank", "noopener"); }
+function reduceMotion() { return window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches; }
+function ini(name) { return String(name || "?").trim().split(/\s+/).slice(0, 2).map(function (w) { return w.charAt(0); }).join("").toUpperCase(); }
 
 function $(i) { return document.getElementById(i); }
 function esc(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) { return {"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]; }); }
@@ -45,9 +55,16 @@ async function loadAll() {
     ["p1", "p2", "p3", "part", "month"].forEach(function (f) { if (typeof o[f] === "number") cfg[f] = o[f]; });
     if (typeof o.since === "string") cfg.since = o.since;
   }
+  try {
+    var pr = await sb.from("config").select("*").eq("id", "prices").maybeSingle();
+    if (pr.data && pr.data.data) { var pd = pr.data.data; if (+pd.price > 0) prices.price = +pd.price; if (+pd.lessons > 0) prices.lessons = +pd.lessons; }
+  } catch (e) {}
+  // Галерея грузится отдельно: если таблицы ещё нет, остальной сайт всё равно работает.
+  try { var g = await sb.from("gallery").select("*").order("created_at", {ascending: false}); gallery = g.error ? [] : g.data; }
+  catch (e) { gallery = []; }
 }
 async function reload() {
-  try { await loadAll(); state = "ready"; } catch (e) { console.error(e); state = "error"; }
+  try { await loadAll(); if (state !== "ready") animNext = true; state = "ready"; } catch (e) { console.error(e); state = "error"; }
   render();
 }
 // Выполнить запись в базу, показать ошибку, если не получилось, и обновить данные.
@@ -86,16 +103,54 @@ async function uploadPhotos(compId, files, label) {
   if (added.length) await save(sb.from("comps").update({photos: (c.photos || []).concat(added)}).eq("id", compId));
   else render();
 }
+async function uploadGallery(files, label) {
+  label.classList.add("busy"); label.firstChild.textContent = "Загрузка… ";
+  var rows = [], failed = 0;
+  for (var i = 0; i < files.length; i++) {
+    try {
+      var blob = await shrink(files[i]);
+      var path = "gallery/" + Date.now() + "-" + Math.random().toString(36).slice(2, 8) + ".jpg";
+      var up = await sb.storage.from(BUCKET).upload(path, blob, {contentType: blob.type || "image/jpeg", cacheControl: "31536000"});
+      if (up.error) throw up.error;
+      rows.push({path: path});
+    } catch (e) { console.error(e); failed++; }
+  }
+  if (failed) alert("Не удалось загрузить фото: " + failed + " из " + files.length);
+  if (rows.length) await save(sb.from("gallery").insert(rows)); else render();
+}
+// Все фото для галереи: сначала из галереи, потом с соревнований (новые сверху).
+function galleryList() {
+  var out = gallery.map(function (g) { return {url: photoUrl(g.path), id: g.id, path: g.path}; });
+  comps.slice().sort(function (a, b) { return a.date < b.date ? 1 : -1; }).forEach(function (c) {
+    (c.photos || []).forEach(function (p) { out.push({url: photoUrl(p), comp: c.name}); });
+  });
+  return out;
+}
 
 // ---------- Отрисовка ----------
 function busy() { var a = document.activeElement; return a && ($("main").contains(a) || $("sheet").contains(a)) && (a.tagName === "INPUT" || a.tagName === "SELECT"); }
 function seasonSel() { return '<select data-c="ss">' + seasons().map(function (s) { return '<option' + (s === season ? " selected" : "") + ' value="' + s + '">Сезон ' + s + '</option>'; }).join("") + '</select>'; }
 function kidOpts() { return kids.map(function (k) { return '<option value="' + esc(k.id) + '">' + esc(k.name) + '</option>'; }).join(""); }
 
+function rankedFor(s) {
+  var arr = kids.map(function (k) { return {k: k, t: total(k, s)}; }).sort(function (a, b) { return b.t - a.t || String(a.k.name).localeCompare(String(b.k.name)); });
+  var r = 0, pv = null;
+  return arr.map(function (x, i) { if (x.t !== pv) { r = i + 1; pv = x.t; } return {k: x.k, t: x.t, r: r}; });
+}
+// Пьедестал 2 — 1 — 3 для первых трёх учеников с баллами
+function podium(top) {
+  if (!top.length) return "";
+  var slot = function (x, cls) {
+    if (!x) return '<div class="pc ' + cls + ' empty"></div>';
+    return '<div class="pc ' + cls + '" data-a="open" data-k="' + esc(x.k.id) + '"><div class="av r' + x.r + '">' + esc(ini(x.k.name)) + '</div><div class="pn">' + esc(x.k.name) + '</div><div class="pp" data-n="' + x.t + '">' + x.t + '</div><div class="ped r' + x.r + '"><span>' + x.r + '</span></div></div>';
+  };
+  return '<div class="pod">' + slot(top[1], "p2") + slot(top[0], "p1") + slot(top[2], "p3") + '</div>';
+}
 function vR() {
-  var arr = kids.map(function (k) { return {k: k, t: total(k, season)}; }).sort(function (a, b) { return b.t - a.t || String(a.k.name).localeCompare(String(b.k.name)); });
-  var h = seasonSel(), r = 0, pv = null;
-  arr.forEach(function (x, i) { if (x.t !== pv) { r = i + 1; pv = x.t; } h += '<div class="card k" data-a="open" data-k="' + esc(x.k.id) + '"><div class="rank ' + (r <= 3 && x.t > 0 ? "r" + r : "") + '">' + r + '</div><div class="nm">' + esc(x.k.name) + '</div><div class="pt">' + x.t + '</div></div>'; });
+  var h = seasonSel(), ranked = rankedFor(season);
+  var top = ranked.filter(function (x, i) { return i < 3 && x.t > 0; });
+  h += podium(top);
+  ranked.slice(top.length).forEach(function (x) { h += '<div class="card k" data-a="open" data-k="' + esc(x.k.id) + '"><div class="rank ' + (x.r <= 3 && x.t > 0 ? "r" + x.r : "") + '">' + x.r + '</div><div class="nm">' + esc(x.k.name) + '</div><div class="pt" data-n="' + x.t + '">' + x.t + '</div></div>'; });
   if (!kids.length) h += '<p class="mut">' + (canEdit ? "Добавьте первого ученика ниже." : "Список пока пуст.") + '</p>';
   if (canEdit) {
     h += '<div class="card"><h3>Добавить ученика</h3><div class="row"><input id="nk" placeholder="Имя и фамилия"><button data-a="addkid">Добавить</button></div></div>';
@@ -123,7 +178,7 @@ function vH() {
   list.forEach(function (c) {
     var res = Object.keys(c.results || {}).sort(function (a, b) { return (c.results[a] || 9) - (c.results[b] || 9); });
     h += '<div class="card"><h3>' + esc(c.name) + '</h3><div class="mut">' + esc(c.date) + '</div>';
-    if ((c.photos || []).length) h += '<div class="ph">' + c.photos.map(function (p) { var u = photoUrl(p); return '<div class="phi"><img loading="lazy" alt="" src="' + esc(u) + '" data-a="zoom" data-u="' + esc(u) + '">' + (canEdit ? '<button class="phx" data-a="delphoto" data-c="' + esc(c.id) + '" data-p="' + esc(p) + '" aria-label="Удалить фото">✕</button>' : "") + '</div>'; }).join("") + '</div>';
+    if ((c.photos || []).length) h += '<div class="ph">' + c.photos.map(function (p, i) { var u = photoUrl(p); return '<div class="phi"><img loading="lazy" alt="" src="' + esc(u) + '" data-a="zoom" data-c="' + esc(c.id) + '" data-i="' + i + '">' + (canEdit ? '<button class="phx" data-a="delphoto" data-c="' + esc(c.id) + '" data-p="' + esc(p) + '" aria-label="Удалить фото">✕</button>' : "") + '</div>'; }).join("") + '</div>';
     h += res.map(function (id) { var k = kids.find(function (x) { return x.id === id; }); return k ? '<div class="j"><span>' + esc(k.name) + '</span><span>' + pl(c.results[id]) + (canEdit ? ' <button class="x" data-a="rr" data-c="' + esc(c.id) + '" data-k="' + esc(id) + '">✕</button>' : "") + '</span></div>' : ""; }).join("");
     if (canEdit) h += '<div class="row"><select data-r="k' + esc(c.id) + '">' + kidOpts() + '</select><select data-r="p' + esc(c.id) + '"><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="0">Участие</option></select><button data-a="addres" data-c="' + esc(c.id) + '">+</button></div><div class="row"><label class="up">📷 Добавить фото<input type="file" accept="image/*" multiple data-c="photo" data-id="' + esc(c.id) + '"></label><button class="g" data-a="delcomp" data-c="' + esc(c.id) + '">Удалить</button></div>';
     h += '</div>';
@@ -132,21 +187,27 @@ function vH() {
 }
 function kidSheet(k) {
   var s = season, n = bonusN(k, s);
-  var h = '<div class="row" style="justify-content:space-between"><h2 style="margin:0">' + esc(k.name) + '</h2><button class="g" data-a="close">Закрыть</button></div><p class="pt">' + total(k, s) + ' баллов · сезон ' + s + '</p>';
+  var h = '<div class="grab"></div><div class="row" style="justify-content:space-between"><h2 style="margin:0">' + esc(k.name) + '</h2><button class="g" data-a="close">Закрыть</button></div><p class="pt">' + total(k, s) + ' баллов · сезон ' + s + '</p>';
   h += '<div class="j"><span>За соревнования</span><b>' + compPts(k, s) + '</b></div><div class="j"><span>Месяцев без пропусков: ' + n + '</span><b>' + n * cfg.month + '</b></div>';
   if (canEdit) h += '<button class="g" style="width:100%;margin-top:12px" data-a="delkid" data-k="' + esc(k.id) + '">Удалить ученика</button>';
   return h;
 }
 function loginSheet() {
-  return '<div class="row" style="justify-content:space-between"><h2 style="margin:0">Вход для тренера</h2><button class="g" type="button" data-a="close">Закрыть</button></div>' +
-    '<form id="lf"><input type="email" id="le" placeholder="E-mail" autocomplete="username" required><input type="password" id="lp" placeholder="Пароль" autocomplete="current-password" required><p class="err" id="lerr"></p><button type="submit" id="lb" style="width:100%">Войти</button></form>';
+  return '<div class="grab"></div><div class="row" style="justify-content:space-between"><h2 style="margin:0">Вход для тренера</h2><button class="g" type="button" data-a="close">Закрыть</button></div>' +
+    '<form id="lf"><input type="email" id="le" placeholder="E-mail" autocomplete="username" required><input type="password" id="lp" placeholder="Пароль" autocomplete="current-password" required><p class="err" id="lerr"></p><button type="submit" id="lbtn" style="width:100%">Войти</button></form>';
 }
 function msg(title, text, retry) { return '<div class="card"><h3>' + title + '</h3><p class="mut">' + text + '</p>' + (retry ? '<button data-a="retry">Повторить</button>' : "") + '</div>'; }
 
 function render() {
   if (busy()) { pend = 1; return; } pend = 0;
   var ss = seasons(); if (ss.indexOf(season) < 0) season = ss[0];
-  $("tabs").innerHTML = [["r", "Рейтинг"], ["j", "Журнал"], ["h", "История"]].map(function (t) { return '<button data-a="tab" data-t="' + t[0] + '" class="' + (tab === t[0] ? "on" : "") + '">' + t[1] + '</button>'; }).join("");
+  // Вкладки строятся один раз, чтобы красная «таблетка» плавно переезжала.
+  if (!$("pill")) $("tabs").innerHTML = '<span class="pill" id="pill"></span>' + [["r", "Рейтинг"], ["j", "Журнал"], ["h", "История"]].map(function (t) { return '<button data-a="tab" data-t="' + t[0] + '">' + t[1] + '</button>'; }).join("");
+  $("tabs").querySelectorAll("button").forEach(function (b) { b.classList.toggle("on", b.dataset.t === tab); });
+  $("pill").style.transform = "translateX(calc(" + TABS.indexOf(tab) + " * (100% + 4px)))";
+  var anim = animNext && !reduceMotion(); animNext = false;
+  var main = $("main");
+  main.classList.remove("enter");
   var m;
   if (state === "noconfig") m = msg("Сайт ещё не подключён к базе", "Откройте файл config.js и вставьте адрес проекта Supabase и ключ (см. ИНСТРУКЦИЯ.md, шаг 4).");
   else if (state === "badkey") m = msg("Вставлен секретный ключ!", "В config.js вставлен секретный ключ (secret / service_role). Его нельзя показывать на сайте. Замените его на publishable (или anon) ключ и в Supabase сгенерируйте секретный ключ заново.");
@@ -154,8 +215,23 @@ function render() {
   else if (state === "loading") m = '<p class="mut">Загрузка…</p>';
   else if (state === "error") m = msg("Не удалось загрузить данные", "Проверьте интернет и обновите страницу. Если вы тренер и ошибка не проходит — откройте supabase.com: бесплатный проект мог «уснуть», нажмите там Restore.", true);
   else m = tab === "r" ? vR() : tab === "j" ? vJ() : vH();
-  $("main").innerHTML = m;
+  main.innerHTML = m;
+  if (anim) {
+    // Блоки появляются по очереди и выезжают с той стороны, куда переключили вкладку.
+    main.style.setProperty("--dx", (tabDir * 28) + "px");
+    Array.prototype.forEach.call(main.children, function (el, i) { el.style.animationDelay = Math.min(i, 12) * 45 + "ms"; });
+    void main.offsetWidth; main.classList.add("enter");
+    countUp();
+  }
+  tabDir = 0;
   $("since").textContent = cfg.since ? " · с " + cfg.since + " года" : "";
+  document.querySelectorAll(".since-txt").forEach(function (e) { e.textContent = cfg.since ? ", тренируемся с " + cfg.since + " года" : ""; });
+  $("home").classList.toggle("hidden", page !== "h");
+  $("students").classList.toggle("hidden", page !== "s");
+  $("m-h").classList.toggle("on", page === "h");
+  $("m-s").classList.toggle("on", page === "s");
+  renderHome();
+  onScroll();
   document.querySelectorAll("[data-f]").forEach(function (e) { e.value = cfg[e.dataset.f]; });
 
   var f = "";
@@ -168,28 +244,133 @@ function render() {
 
   var k = openId && kids.find(function (x) { return x.id === openId; });
   if (!k) openId = null;
-  var key = zoomUrl ? "z" : loginOpen && !user ? "login" : k ? "k" : "";
-  if (key === "z") $("sheet").innerHTML = '<div class="row" style="justify-content:flex-end"><button class="g" data-a="close">Закрыть</button></div><img class="big" alt="" src="' + esc(zoomUrl) + '">';
-  else if (key === "login") { if (lastSheet !== "login") $("sheet").innerHTML = loginSheet(); }
+  var key = loginOpen && !user ? "login" : k ? "k" : "";
+  if (key === "login") { if (lastSheet !== "login") $("sheet").innerHTML = loginSheet(); }
   else if (key === "k") $("sheet").innerHTML = kidSheet(k);
   if (!key) loginOpen = false;
   lastSheet = key;
-  $("modal").classList.toggle("hide", !key);
+  $("modal").classList.toggle("open", !!key);
+  renderLb();
+}
+
+// ---------- Главная: топ-3 и галерея ----------
+var lastHome = "";
+var lastPrEdit = null;
+function renderPrices() {
+  $("pr-price").textContent = money(prices.price);
+  $("pr-lessons").textContent = prices.lessons;
+  if (lastPrEdit !== canEdit) {
+    lastPrEdit = canEdit;
+    $("pr-edit").innerHTML = canEdit ? '<div class="card pedit"><h3>Изменить абонемент (видите только вы)</h3><div class="row"><input type="number" min="0" data-pf="price" placeholder="Цена, ₸"><input type="number" min="1" data-pf="lessons" placeholder="Тренировок"></div><p class="mut">Цена в тенге · сколько тренировок в месяц. Сохраняется сразу.</p></div>' : "";
+  }
+  document.querySelectorAll("[data-pf]").forEach(function (e) { if (document.activeElement !== e) e.value = prices[e.dataset.pf]; });
+}
+function renderHome() {
+  if (state !== "ready") return;
+  renderPrices();
+  var cs = seasonOf(today());
+  var top = rankedFor(cs).filter(function (x, i) { return i < 3 && x.t > 0; });
+  var gl = galleryList();
+  // Перерисовываем, только если что-то изменилось — чтобы анимации не повторялись зря.
+  var key = JSON.stringify([top.map(function (x) { return [x.k.id, x.k.name, x.t, x.r]; }), gl.map(function (g) { return g.url; }), canEdit]);
+  if (key === lastHome) return;
+  lastHome = key;
+  $("best-season").textContent = cs;
+  var ht = $("hometop");
+  ht.innerHTML = top.length ? podium(top) : '<p class="mut ctr">Новый сезон только начался — первые баллы появятся после соревнований.</p>';
+  ht.classList.remove("enter"); topPlayed = false;
+  if (topSeen) playTop();
+
+  var h = "";
+  if (gl.length) h += '<div class="gg">' + gl.map(function (g, i) {
+    return '<div class="gi"><img loading="lazy" alt="" src="' + esc(g.url) + '" data-a="gzoom" data-i="' + i + '">' +
+      (canEdit && g.id ? '<button class="phx" data-a="delgal" data-id="' + esc(g.id) + '" data-p="' + esc(g.path) + '" aria-label="Удалить фото">✕</button>' : "") + '</div>';
+  }).join("") + '</div>';
+  else h += '<p class="mut">Скоро здесь появятся фото с тренировок и турниров.</p>';
+  if (canEdit) h += '<div class="gadd"><label class="up">📷 Добавить фото в галерею<input type="file" accept="image/*" multiple data-c="galphoto"></label></div>';
+  $("gal").innerHTML = h;
+}
+function playTop() {
+  var ht = $("hometop");
+  if (topPlayed || !ht.querySelector(".pod")) return;
+  topPlayed = true;
+  if (reduceMotion()) { ht.classList.add("enter"); return; }
+  void ht.offsetWidth; ht.classList.add("enter"); countUp(ht);
+}
+
+// «Набегающие» баллы: число растёт от 0 до нужного значения.
+function countUp(root) {
+  (root || $("main")).querySelectorAll("[data-n]").forEach(function (el) {
+    var n = +el.dataset.n; if (!n) return;
+    var t0 = performance.now(), dur = 900;
+    el.textContent = "0";
+    (function step(now) {
+      var p = Math.min(1, (now - t0) / dur);
+      el.textContent = Math.round(n * (1 - Math.pow(1 - p, 3)));
+      if (p < 1) requestAnimationFrame(step);
+    })(t0);
+  });
+}
+
+// ---------- Фото на весь экран ----------
+// zoom = {c: id соревнования} — фото соревнования; zoom = {gal: true} — вся галерея.
+function lbList() {
+  if (!zoom) return null;
+  if (zoom.gal) { var gl = galleryList(); return {title: "Галерея", urls: gl.map(function (g) { return g.url; }), caps: gl.map(function (g) { return g.comp || ""; })}; }
+  var c = cc(zoom.c); return c ? {title: c.name, urls: c.photos.map(photoUrl), caps: []} : null;
+}
+function renderLb() {
+  var lb = $("lb"), L = lbList();
+  if (!L || !L.urls.length) { zoom = null; lastLb = ""; lb.classList.remove("open"); return; }
+  zoom.i = Math.max(0, Math.min(L.urls.length - 1, zoom.i));
+  var key = L.title + ":" + zoom.i + ":" + L.urls.length;
+  if (key === lastLb) return;
+  lastLb = key;
+  var n = L.urls.length;
+  lb.innerHTML = '<img class="lbi' + (zoom.d > 0 ? " from-r" : zoom.d < 0 ? " from-l" : "") + '" alt="" src="' + esc(L.urls[zoom.i]) + '">' +
+    '<div class="lbc">' + esc(L.caps[zoom.i] || L.title) + (n > 1 ? " · " + (zoom.i + 1) + " / " + n : "") + '</div>' +
+    '<button class="lbx" data-a="lbclose" aria-label="Закрыть">✕</button>' +
+    (n > 1 ? '<button class="lbn prev" data-a="lbprev" aria-label="Назад">‹</button><button class="lbn next" data-a="lbnext" aria-label="Вперёд">›</button>' : "");
+  lb.classList.add("open");
+}
+function stepLb(d) {
+  var L = lbList(); if (!L) return;
+  var i = zoom.i + d; if (i < 0 || i >= L.urls.length) return;
+  zoom.i = i; zoom.d = d; renderLb();
+}
+function closeLb() { zoom = null; renderLb(); }
+function setTab(t) {
+  if (t === tab) return;
+  tabDir = TABS.indexOf(t) > TABS.indexOf(tab) ? 1 : -1;
+  tab = t; animNext = true; render();
 }
 function closeModal() {
   var a = document.activeElement; if (a && $("sheet").contains(a)) a.blur();
-  openId = null; loginOpen = false; zoomUrl = null; render(); }
+  openId = null; loginOpen = false; render(); }
 function cc(id) { return comps.find(function (c) { return c.id === id; }); }
 
 // ---------- Нажатия ----------
 document.addEventListener("click", function (e) {
   var b = e.target.closest("[data-a]");
-  if (!b) { if (e.target.id === "modal") closeModal(); return; }
+  if (!b) { if (e.target.id === "modal") closeModal(); else if (e.target.id === "lb") closeLb(); return; }
   var a = b.dataset.a, d = b.dataset;
-  if (a === "tab") { tab = d.t; render(); return; }
+  if (a === "home") { e.preventDefault(); if (location.hash) history.pushState(null, "", location.pathname + location.search); route(); window.scrollTo(0, 0); return; }
+  if (a === "buy") { openWA("Здравствуйте! Хочу оформить абонемент TOLEUKHANOV TEAM на месяц: " + prices.lessons + " тренировок, " + money(prices.price) + " ₸.\nИмя ребёнка: "); return; }
+  if (a === "family") { openWA("Здравствуйте! Хочу узнать про семейную скидку в TOLEUKHANOV TEAM. У нас занимаются (или хотят заниматься) дети: "); return; }
+  if (a === "copykaspi") {
+    var num = "+7 775 706 85 48", done = function () { b.textContent = "Номер скопирован ✓"; setTimeout(function () { b.textContent = "Скопировать номер"; }, 2000); };
+    if (navigator.clipboard) navigator.clipboard.writeText(num).then(done, function () { prompt("Номер для Kaspi-перевода:", num); });
+    else prompt("Номер для Kaspi-перевода:", num);
+    return;
+  }
+  if (a === "gzoom") { zoom = {gal: true, i: +d.i, d: 0}; renderLb(); return; }
+  if (a === "tab") { setTab(d.t); return; }
   if (a === "open") { openId = d.k; render(); return; }
   if (a === "close") { closeModal(); return; }
-  if (a === "zoom") { zoomUrl = d.u; render(); return; }
+  if (a === "zoom") { zoom = {c: d.c, i: +d.i, d: 0}; renderLb(); return; }
+  if (a === "lbclose") { closeLb(); return; }
+  if (a === "lbprev") { stepLb(-1); return; }
+  if (a === "lbnext") { stepLb(1); return; }
   if (a === "login") { loginOpen = true; render(); setTimeout(function () { if ($("le")) $("le").focus(); }, 50); return; }
   if (a === "logout") { sb.auth.signOut(); return; }
   if (a === "retry") { state = "loading"; render(); reload(); return; }
@@ -214,6 +395,12 @@ document.addEventListener("click", function (e) {
       if (!/^https?:/.test(d.p)) sb.storage.from(BUCKET).remove([d.p]);
     }
   }
+  else if (a === "delgal") {
+    if (confirm("Удалить это фото из галереи?")) {
+      save(sb.from("gallery").delete().eq("id", d.id));
+      sb.storage.from(BUCKET).remove([d.p]);
+    }
+  }
   else if (a === "delcomp") {
     var c4 = cc(d.c);
     if (c4 && confirm("Удалить соревнование «" + c4.name + "» вместе с фото?")) {
@@ -226,30 +413,66 @@ document.addEventListener("click", function (e) {
 
 document.addEventListener("change", function (e) {
   var t = e.target, c = t.dataset.c;
-  if (c === "ss") { season = t.value; render(); }
+  if (c === "ss") { season = t.value; animNext = true; t.blur(); render(); }
   else if (c === "jd") { jd = t.value || today(); render(); }
   else if (c === "jm") { jm = t.value || jm; render(); }
   else if (c === "photo" && t.files.length && canEdit) { var files = Array.prototype.slice.call(t.files); t.blur(); uploadPhotos(t.dataset.id, files, t.parentNode); }
+  else if (c === "galphoto" && t.files.length && canEdit) { var gf = Array.prototype.slice.call(t.files); t.blur(); uploadGallery(gf, t.parentNode); }
+  else if (t.dataset.pf && canEdit) {
+    var v = Math.round(+t.value || 0); if (v <= 0) { renderPrices(); return; }
+    prices[t.dataset.pf] = v; renderPrices();
+    save(sb.from("config").upsert({id: "prices", data: prices}));
+  }
   else if (t.dataset.f && canEdit) {
     cfg[t.dataset.f] = t.dataset.f === "since" ? t.value.trim() : (+t.value || 0);
     save(sb.from("config").upsert({id: "points", data: cfg}));
   }
 });
 
+// Запись на пробное: открываем WhatsApp тренера с готовым сообщением.
+document.addEventListener("submit", function (e) {
+  if (e.target.id !== "sf") return;
+  e.preventDefault();
+  var name = $("sf-name").value.trim(), age = $("sf-age").value.trim();
+  var text = "Здравствуйте! Хочу записать ребёнка на пробное занятие в TOLEUKHANOV TEAM.\nИмя ребёнка: " + name + "\nВозраст: " + age;
+  openWA(text);
+});
+
 document.addEventListener("submit", async function (e) {
   if (e.target.id !== "lf") return;
   e.preventDefault();
-  $("lb").disabled = true; $("lerr").textContent = "";
+  $("lbtn").disabled = true; $("lerr").textContent = "";
   var r = await sb.auth.signInWithPassword({email: $("le").value.trim(), password: $("lp").value});
   if (r.error) {
     $("lerr").textContent = /invalid/i.test(r.error.message) ? "Неверный e-mail или пароль" : /fetch|network/i.test(r.error.message) ? "Нет связи с базой. Проверьте интернет." : "Ошибка входа: " + r.error.message;
-    $("lb").disabled = false; return;
+    $("lbtn").disabled = false; return;
   }
   if (document.activeElement) document.activeElement.blur();
   loginOpen = false; render();
 });
 
-document.addEventListener("keydown", function (e) { if (e.key === "Escape" && !$("modal").classList.contains("hide")) closeModal(); });
+document.addEventListener("keydown", function (e) {
+  if (zoom) { if (e.key === "Escape") closeLb(); else if (e.key === "ArrowLeft") stepLb(-1); else if (e.key === "ArrowRight") stepLb(1); return; }
+  if (e.key === "Escape" && $("modal").classList.contains("open")) closeModal();
+});
+
+// ---------- Свайпы ----------
+// Влево/вправо по странице — соседняя вкладка; вниз по окну ученика — закрыть; в фото — листать / вниз закрыть.
+var touch = null;
+document.addEventListener("touchstart", function (e) {
+  if (e.touches.length !== 1) { touch = null; return; }
+  touch = {x: e.touches[0].clientX, y: e.touches[0].clientY, el: e.target};
+}, {passive: true});
+document.addEventListener("touchend", function (e) {
+  if (!touch) return;
+  var dx = e.changedTouches[0].clientX - touch.x, dy = e.changedTouches[0].clientY - touch.y, el = touch.el;
+  touch = null;
+  var ax = Math.abs(dx), ay = Math.abs(dy);
+  if (zoom) { if (ax > 50 && ax > ay) stepLb(dx < 0 ? 1 : -1); else if (dy > 90 && ay > ax) closeLb(); return; }
+  if ($("modal").classList.contains("open")) { if ($("sheet").contains(el) && dy > 90 && ay > 1.5 * ax && $("sheet").scrollTop <= 0) closeModal(); return; }
+  if (!$("main").contains(el) || el.closest("input,select,textarea,table,.ph")) return;
+  if (ax > 70 && ax > 2 * ay) { var i = TABS.indexOf(tab) + (dx < 0 ? 1 : -1); if (i >= 0 && i < TABS.length) setTab(TABS[i]); }
+}, {passive: true});
 document.addEventListener("focusout", function () { setTimeout(function () { if (pend) render(); }, 150); });
 
 // ---------- Вход и права ----------
@@ -264,7 +487,63 @@ function looksSecret(key) {
   if (/^sb_secret_/.test(key)) return true;
   try { return JSON.parse(atob(key.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).role === "service_role"; } catch (e) { return false; }
 }
+// ---------- Страницы, шапка, появление при прокрутке ----------
+function route() {
+  var h = location.hash.replace("#", "");
+  var np = h === "students" ? "s" : "h";
+  if (np !== page) {
+    page = np;
+    if (page === "s") animNext = true;
+    render();
+    var el = $(page === "s" ? "students" : "home");
+    if (!reduceMotion()) { el.classList.remove("page-in"); void el.offsetWidth; el.classList.add("page-in"); }
+    // На главной можно сразу прыгнуть к разделу (например, #signup), иначе — наверх.
+    var target = page === "h" && h && document.getElementById(h);
+    if (target) setTimeout(function () { target.scrollIntoView({behavior: reduceMotion() ? "auto" : "smooth"}); }, 30);
+    else window.scrollTo(0, 0);
+    revealCheck();
+  }
+}
+window.addEventListener("hashchange", route);
+
+function onScroll() { $("top").classList.toggle("solid", window.scrollY > 40 || page === "s"); }
+window.addEventListener("scroll", onScroll, {passive: true});
+
+var io = null;
+function revealCheck() {
+  var els = document.querySelectorAll(".rv:not(.in)");
+  if (!io || reduceMotion()) { els.forEach(function (el) { el.classList.add("in"); }); return; }
+  els.forEach(function (el) { io.observe(el); });
+}
+if ("IntersectionObserver" in window) {
+  io = new IntersectionObserver(function (entries) {
+    entries.forEach(function (en) {
+      if (!en.isIntersecting) return;
+      en.target.classList.add("in"); io.unobserve(en.target);
+    });
+  }, {rootMargin: "0px 0px -8% 0px", threshold: 0.12});
+  // Пьедестал на главной «вырастает», когда до него долистали.
+  new IntersectionObserver(function (entries, obs) {
+    if (entries[0].isIntersecting) { topSeen = true; playTop(); obs.disconnect(); }
+  }, {threshold: 0.35}).observe($("hometop"));
+} else { topSeen = true; }
+
+page = location.hash === "#students" ? "s" : "h";
+onScroll(); revealCheck();
+
+// Демо с выдуманными учениками — только при просмотре на своём компьютере (http://localhost:8765/?demo).
+function demo() {
+  state = "ready"; cfg = {p1: 4, p2: 3, p3: 2, part: 1, month: 2, since: "2025"};
+  sb = {storage: {from: function () { return {getPublicUrl: function (p) { return {data: {publicUrl: p}}; }}; }}};
+  kids = [["a", "Қасым Ислам"], ["b", "Дана Ким"], ["c", "Ерлан Тұрсын"], ["d", "Айдар Серікұлы"], ["e", "Мирас Ахмет"]].map(function (x) { return {id: x[0], name: x[1], events: []}; });
+  comps = [{id: "x", name: "Турнир о памяти Разуваева", date: "2026-11-29", results: {a: 1, b: 2, c: 3, d: 0},
+    photos: ["https://picsum.photos/id/1011/1000/700", "https://picsum.photos/id/1012/1000/700", "https://picsum.photos/id/1015/1000/700"]}];
+  gallery = [{id: "g1", path: "img/hero.jpg"}, {id: "g2", path: "https://picsum.photos/id/1025/800/800"}];
+  att = {}; animNext = true; render();
+  $("foot").textContent = "Демо-режим: выдуманные данные, база не трогается";
+}
 (function init() {
+  if (location.hostname === "localhost" && /demo/.test(location.search)) { demo(); return; }
   var C = window.SITE_CONFIG || {}, url = String(C.SUPABASE_URL || "").trim(), key = String(C.SUPABASE_KEY || "").trim();
   if (!url || !key || /ВСТАВЬТЕ/.test(url + key)) { state = "noconfig"; render(); return; }
   if (looksSecret(key)) { state = "badkey"; render(); return; }

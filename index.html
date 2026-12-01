@@ -3,18 +3,174 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>TOLEUKHANOV TEAM — Seiken Club</title>
-<meta name="description" content="Рейтинг учеников, посещаемость и история соревнований школы карате TOLEUKHANOV TEAM (Seiken Club, Kyokushin, Өскемен).">
-<meta name="theme-color" content="#141010">
+<title>TOLEUKHANOV TEAM — карате киокушинкай для детей, Өскемен</title>
+<meta name="description" content="Детская секция киокушинкай карате TOLEUKHANOV TEAM (Seiken Club) в Өскемене. Тренер Төлеуханов Әли, 1 кю, КМС РК. Запись на пробное занятие, рейтинг учеников, история соревнований.">
+<meta name="theme-color" content="#0d0a0a">
+<meta property="og:title" content="TOLEUKHANOV TEAM — карате для детей, Өскемен">
+<meta property="og:description" content="Киокушинкай карате для детей. Запишитесь на пробное занятие.">
+<meta property="og:image" content="img/hero.jpg">
 <link rel="icon" href="logo.jpg">
 <link rel="apple-touch-icon" href="logo.jpg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:ital,wght@0,500;0,700;0,800;0,900;1,900&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header><div class="hd"><img class="logo" alt="Эмблема" src="logo.jpg"><div><h1>TOLEUKHANOV TEAM</h1><div class="sub">Seiken Club · Kyokushin · Өскемен<span id="since"></span></div></div></div></header>
-<div class="wrap"><nav id="tabs"></nav><div id="main"></div></div>
-<footer class="foot" id="foot"></footer>
-<div id="modal" class="modal hide"><div class="sheet" id="sheet"></div></div>
+
+<!-- ===== Верхняя панель ===== -->
+<header class="top" id="top">
+  <div class="tin">
+    <a class="brand" href="#" data-a="home"><img src="logo.jpg" alt="Эмблема"><span>TOLEUKHANOV<b> TEAM</b></span></a>
+    <nav class="menu">
+      <a href="#" data-a="home" id="m-h">Главная</a>
+      <a href="#students" id="m-s">Ученикам</a>
+      <a class="ig" href="https://instagram.com/toleukhanov.team" target="_blank" rel="noopener" aria-label="Instagram"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1" class="f"/></svg></a>
+    </nav>
+  </div>
+</header>
+
+<!-- ===== ГЛАВНАЯ ===== -->
+<div id="home">
+
+  <section class="hero poster" id="hero">
+    <img class="hbg" src="img/hero.jpg" alt="Ученики TOLEUKHANOV TEAM с тренером">
+    <div class="hin">
+      <div class="champ rv">🏆 Школа 4-кратного чемпиона мира</div>
+      <div class="tag rv">Киокушинкай карате · Өскемен</div>
+      <h1 class="rv"><span>КАРАТЕ ДЛЯ ДЕТЕЙ</span><em>TOLEUKHANOV TEAM</em></h1>
+      <p class="lead rv">Учим детей быть сильными, смелыми и дисциплинированными. Приходите на пробное занятие — познакомиться с тренером и командой.</p>
+      <div class="btns rv">
+        <a class="btn" href="#signup">Записаться на пробное</a>
+        <a class="btn o" href="#students">Рейтинг учеников</a>
+      </div>
+    </div>
+    <div class="scrl" aria-hidden="true"></div>
+  </section>
+
+  <section class="sec" id="about">
+    <div class="w">
+      <div class="kick rv">О школе</div>
+      <h2 class="rv">Seiken Club · <i>Kyokushin</i></h2>
+      <p class="intro rv">TOLEUKHANOV TEAM — детская секция киокушинкай карате в Өскемене<span class="since-txt"></span>. Это школа <b class="hl">4-кратного чемпиона мира</b>. Киокушин — один из самых сильных стилей карате: здесь воспитывают характер не меньше, чем технику.</p>
+      <div class="adv">
+        <div class="ai rv"><b>01</b><h3>Дисциплина</h3><p>Режим, уважение к старшим и сопернику, умение доводить дело до конца.</p></div>
+        <div class="ai rv"><b>02</b><h3>Сила и здоровье</h3><p>Выносливость, гибкость, координация и крепкое тело.</p></div>
+        <div class="ai rv"><b>03</b><h3>Уверенность</h3><p>Ребёнок учится не бояться, держать удар и постоять за себя — в спорте и в жизни.</p></div>
+        <div class="ai rv"><b>04</b><h3>Соревнования</h3><p>Турниры, пояса и рейтинг учеников: каждый видит свой рост.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec dark" id="coach">
+    <div class="w coachw">
+      <div class="cph rv"><img src="img/coach.jpg" alt="Тренер Төлеуханов Әли с кубком" loading="lazy"></div>
+      <div class="ctx">
+        <div class="kick rv">Тренер</div>
+        <h2 class="rv">Төлеуханов <i>Әли</i></h2>
+        <div class="badges rv"><span>1 кю</span><span>КМС РК</span><span>Чемпион и призёр РК</span></div>
+        <div class="facts rv">
+          <div><b>с 8</b><span>лет в спорте</span></div>
+          <div><b>2</b><span>года тренирует детей</span></div>
+        </div>
+        <p class="rv">Әли сам прошёл путь от новичка до кандидата в мастера спорта и чемпиона Казахстана. На тренировках — внимание к каждому ребёнку, правильная техника и настоящий командный дух.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec" id="prices">
+    <div class="w">
+      <div class="kick rv">Абонементы</div>
+      <h2 class="rv">Цены <i>и оплата</i></h2>
+      <div class="plans">
+        <div class="plan rv">
+          <div class="pname">Пробное занятие</div>
+          <div class="pprice">Бесплатно</div>
+          <ul><li>Знакомство с тренером и группой</li><li>Без оплаты и обязательств</li></ul>
+          <a class="btn o" href="#signup">Записаться</a>
+        </div>
+        <div class="plan hot rv">
+          <div class="pbadge">Основной</div>
+          <div class="pname">Абонемент на месяц</div>
+          <div class="pprice"><span id="pr-price">15 000</span> ₸<small>/ месяц</small></div>
+          <ul><li><b id="pr-lessons">12</b>&nbsp;тренировок в месяц</li><li>Участие в рейтинге школы</li><li>Подготовка к соревнованиям</li></ul>
+          <button class="btn" data-a="buy">Выбрать</button>
+        </div>
+        <div class="plan rv">
+          <div class="pname">Семейная скидка</div>
+          <div class="pprice sm">Для братьев и сестёр</div>
+          <ul><li>Занимаются двое и больше детей из одной семьи — платите меньше</li><li>Размер скидки уточняйте у тренера</li></ul>
+          <button class="btn o" data-a="family">Узнать скидку</button>
+        </div>
+      </div>
+      <div class="pay rv">
+        <div><b>Оплата любым удобным способом</b><span>Kaspi-перевод по номеру <b>+7 775 706 85 48</b> или наличными тренеру</span></div>
+        <button class="btn kaspi" data-a="copykaspi">Скопировать номер</button>
+      </div>
+      <div id="pr-edit"></div>
+    </div>
+  </section>
+
+  <section class="sec dark" id="best">
+    <div class="w">
+      <div class="kick rv">Рейтинг</div>
+      <h2 class="rv">Лучшие <i>в сезоне</i> <span id="best-season"></span></h2>
+      <div id="hometop" class="hometop"></div>
+      <div class="ctr rv"><a class="btn o" href="#students">Весь рейтинг и журнал →</a></div>
+    </div>
+  </section>
+
+  <section class="sec" id="gallery">
+    <div class="w">
+      <div class="kick rv">Галерея</div>
+      <h2 class="rv">Тренировки <i>и турниры</i></h2>
+      <div id="gal"></div>
+    </div>
+  </section>
+
+  <section class="sec signup" id="signup">
+    <div class="w narrow">
+      <div class="kick rv">Пробное занятие</div>
+      <h2 class="rv">Записать <i>ребёнка</i></h2>
+      <p class="intro rv">Заполните два поля — откроется WhatsApp с готовым сообщением тренеру.</p>
+      <form id="sf" class="sform rv">
+        <input id="sf-name" placeholder="Имя ребёнка" autocomplete="off" required>
+        <input id="sf-age" type="number" min="3" max="18" placeholder="Возраст" required>
+        <button type="submit" class="btn wa"><svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm5.3 14.1c-.2.6-1.3 1.2-1.8 1.2-.5.1-1 .2-3.3-.7-2.8-1.1-4.5-4-4.7-4.2-.1-.2-1.1-1.5-1.1-2.8s.7-2 1-2.3c.2-.3.5-.3.7-.3h.5c.2 0 .4 0 .6.5l.8 2c.1.2.1.4 0 .5l-.4.6-.4.4c-.1.1-.3.3-.1.6.2.3.8 1.3 1.7 2.1 1.2 1 2.1 1.3 2.4 1.5.3.1.5.1.7-.1l.9-1.1c.2-.3.4-.2.7-.1l1.9.9c.3.1.5.2.5.3.1.2.1.7-.1 1.3z"/></svg>Отправить в WhatsApp</button>
+      </form>
+    </div>
+  </section>
+
+</div>
+
+<!-- ===== УЧЕНИКАМ ===== -->
+<div id="students" class="hidden">
+  <div class="shead">
+    <div class="w narrow">
+      <div class="kick">Ученикам и родителям</div>
+      <h2>Рейтинг <i>и журнал</i></h2>
+      <div class="mut">Seiken Club · Kyokushin · Өскемен<span id="since"></span></div>
+    </div>
+  </div>
+  <div class="wrap"><nav id="tabs" class="tabs"></nav><div id="main"></div></div>
+</div>
+
+<!-- ===== Подвал ===== -->
+<footer class="site-foot">
+  <div class="w">
+    <div class="fbrand"><img src="logo.jpg" alt=""><div><b>TOLEUKHANOV TEAM</b><span>Seiken Club · Kyokushin · Өскемен</span></div></div>
+    <div class="fl">
+      <a href="https://wa.me/77757068548" target="_blank" rel="noopener">WhatsApp: +7 775 706 85 48</a>
+      <a href="tel:+77757068548">Позвонить</a>
+      <a href="https://instagram.com/toleukhanov.team" target="_blank" rel="noopener">Instagram: @toleukhanov.team</a>
+    </div>
+    <div class="foot" id="foot"></div>
+  </div>
+</footer>
+
+<div id="modal" class="modal"><div class="sheet" id="sheet"></div></div>
+<div id="lb" class="lb"></div>
+
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script src="config.js"></script>
 <script src="app.js"></script>
