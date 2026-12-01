@@ -192,6 +192,8 @@ table{width:100%;border-collapse:collapse;font-size:14px}th,td{padding:6px 4px;t
 .phi{position:relative}
 .ph img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:8px;display:block;cursor:zoom-in}
 .phx{position:absolute;top:4px;right:4px;background:rgba(0,0,0,.6);color:#fff;padding:2px 8px;font-size:13px;border-radius:8px;z-index:1}
+.card.arch{border-color:rgba(246,195,67,.5);background:linear-gradient(180deg,rgba(246,195,67,.08),var(--card))}
+
 /* Оплата (только тренер) */
 .paybtn{background:var(--bd);color:var(--tx);font-size:14px;padding:8px 12px;flex:none;transition:background .2s,transform .15s}
 .paybtn.on{background:#2e8b57;color:#fff}

@@ -42,14 +42,18 @@ function seasonOf(s) { var y = +s.slice(0, 4), m = +s.slice(5, 7); return m >= S
 season = seasonOf(today()); jd = today(); jm = today().slice(0, 7);
 
 // ---------- Подсчёт баллов (как в прототипе) ----------
-function seasons() { var o = {}; o[seasonOf(today())] = 1; comps.forEach(function (c) { if (c.date) o[seasonOf(c.date)] = 1; }); Object.keys(att).forEach(function (d) { o[seasonOf(d)] = 1; }); return Object.keys(o).sort().reverse(); }
+// Архивные сезоны: соревнования там «на память», баллы не начисляются.
+var ARCHIVE = ["2025/2026"];
+function isArchive(s) { return ARCHIVE.indexOf(s) >= 0; }
+function seasonRange(s) { var y = +s.slice(0, 4), m = String(SEASON_START).padStart(2, "0"), e = new Date(y + 1, SEASON_START - 1, 0); return [y + "-" + m + "-01", e.getFullYear() + "-" + String(e.getMonth() + 1).padStart(2, "0") + "-" + String(e.getDate()).padStart(2, "0")]; }
+function seasons() { var o = {}; o[seasonOf(today())] = 1; ARCHIVE.forEach(function (s) { o[s] = 1; }); comps.forEach(function (c) { if (c.date) o[seasonOf(c.date)] = 1; }); Object.keys(att).forEach(function (d) { o[seasonOf(d)] = 1; }); return Object.keys(o).sort().reverse(); }
 function ptsFor(p) { return p == 1 ? cfg.p1 : p == 2 ? cfg.p2 : p == 3 ? cfg.p3 : cfg.part; }
 function compPts(k, s) { var t = 0; comps.forEach(function (c) { if (c.date && seasonOf(c.date) === s && c.results && c.results[k.id] != null) t += ptsFor(c.results[k.id]); }); return t; }
 // p — был, a — пропуск, s — болел (болезнь пропуском не считается)
 function mStat(k, m) { var r = {p: 0, a: 0, s: 0}; Object.keys(att).forEach(function (d) { if (d.slice(0, 7) === m) { var v = att[d][k.id]; if (v) r[v]++; } }); return r; }
 // Бонус за каждый завершённый месяц сезона, где ученик был хотя бы раз и не имел ни одного пропуска.
 function bonusN(k, s) { var n = 0, cm = today().slice(0, 7), ms = {}; Object.keys(att).forEach(function (d) { if (seasonOf(d) === s) ms[d.slice(0, 7)] = 1; }); Object.keys(ms).forEach(function (m) { if (m < cm) { var r = mStat(k, m); if (r.p > 0 && r.a === 0) n++; } }); return n; }
-function total(k, s) { var o = (k.events || []).filter(function (e) { return e.date && seasonOf(e.date) === s; }).reduce(function (a, e) { return a + (+e.points || 0); }, 0); return compPts(k, s) + bonusN(k, s) * cfg.month + o; }
+function total(k, s) { if (isArchive(s)) return 0; var o = (k.events || []).filter(function (e) { return e.date && seasonOf(e.date) === s; }).reduce(function (a, e) { return a + (+e.points || 0); }, 0); return compPts(k, s) + bonusN(k, s) * cfg.month + o; }
 
 // ---------- Работа с базой ----------
 function photoUrl(p) { return /^https?:/.test(p) ? p : sb.storage.from(BUCKET).getPublicUrl(p).data.publicUrl; }
@@ -193,7 +197,9 @@ function podium(top) {
   };
   return '<div class="pod">' + slot(top[1], "p2") + slot(top[0], "p1") + slot(top[2], "p3") + '</div>';
 }
+function archiveNote() { return '<div class="card arch"><h3>🗂 Сезон ' + season + ' — архив</h3><p class="mut">Соревнования этого сезона сохранены на память: места и фото есть, а баллы в рейтинг не начисляются.</p></div>'; }
 function vR() {
+  if (isArchive(season)) return seasonSel() + archiveNote() + '<button class="btn o" style="width:100%" data-a="tab" data-t="h">Смотреть соревнования сезона →</button>';
   var h = seasonSel(), ranked = rankedFor(season);
   var top = ranked.filter(function (x, i) { return i < 3 && x.t > 0; });
   h += podium(top);
@@ -228,8 +234,11 @@ function vJ() {
 }
 function pl(p) { return p == 1 ? "🥇 1 место" : p == 2 ? "🥈 2 место" : p == 3 ? "🥉 3 место" : "Участие"; }
 function vH() {
-  var h = seasonSel();
-  if (canEdit) h += '<div class="card"><h3>Новое соревнование</h3><input id="cn" placeholder="Название"><div class="row"><input type="date" id="cd" value="' + today() + '"><button data-a="addcomp">Добавить</button></div></div>';
+  var h = seasonSel(), arch = isArchive(season), rng = seasonRange(season);
+  if (arch) h += archiveNote();
+  // Дата нового соревнования — внутри выбранного сезона (для архива — по умолчанию его последний день)
+  var dflt = arch ? rng[1] : today();
+  if (canEdit) h += '<div class="card"><h3>Новое соревнование' + (arch ? " в архив " + season : "") + '</h3><input id="cn" placeholder="Название"><div class="row"><input type="date" id="cd" min="' + rng[0] + '" max="' + rng[1] + '" value="' + dflt + '"><button data-a="addcomp">Добавить</button></div>' + (arch ? '<p class="mut">Укажите дату турнира между ' + fmtDate(rng[0]) + ' и ' + fmtDate(rng[1]) + '.</p>' : "") + '</div>';
   var list = comps.filter(function (c) { return c.date && seasonOf(c.date) === season; }).sort(function (a, b) { return a.date < b.date ? 1 : -1; });
   if (!list.length) h += '<p class="mut">В этом сезоне соревнований пока нет.</p>';
   list.forEach(function (c) {
@@ -243,7 +252,7 @@ function vH() {
   return h;
 }
 function kidSheet(k) {
-  var s = season, n = bonusN(k, s);
+  var s = isArchive(season) ? seasonOf(today()) : season, n = bonusN(k, s);
   var h = '<div class="grab"></div><div class="row" style="justify-content:space-between"><h2 style="margin:0">' + esc(k.name) + '</h2><button class="g" data-a="close">Закрыть</button></div><p class="pt">' + total(k, s) + ' баллов · сезон ' + s + '</p>';
   h += '<div class="j"><span>За соревнования</span><b>' + compPts(k, s) + '</b></div><div class="j"><span>Месяцев без пропусков: ' + n + '</span><b>' + n * cfg.month + '</b></div>';
   if (canEdit) { var cm = today().slice(0, 7), isPaid = (payments[cm] || {})[k.id] != null;
