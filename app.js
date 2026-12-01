@@ -15,6 +15,17 @@ var page = "h", gallery = [], WA = "77757068548", topSeen = false, topPlayed = f
 // Цена абонемента (тренер меняет на сайте; хранится в таблице config, строка "prices").
 var prices = {price: 15000, lessons: 12};
 var reviews = [], lastRev = "", lastRevAdd = null;
+// Оплаты (видит только тренер): payments["2026-12"][kidId] = сумма. pm — выбранный месяц.
+var payments = {}, onlyDebt = false;
+var MONTHS_N = ["Январь", "Февраль", "Март", "Апрель", "Май", "Июнь", "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь"];
+async function loadPayments() {
+  if (!canEdit || !sb || !sb.from) { payments = {}; return; }
+  try {
+    var r = await sb.from("payments").select("month,kid_id,amount");
+    payments = {};
+    if (!r.error) r.data.forEach(function (p) { (payments[p.month] = payments[p.month] || {})[p.kid_id] = p.amount; });
+  } catch (e) { payments = {}; }
+}
 var MONTHS = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"];
 function fmtDate(d) { if (!d) return ""; var p = String(d).split("-"); return (+p[2]) + " " + MONTHS[+p[1] - 1] + " " + p[0]; }
 function money(n) { return String(Math.round(+n || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, " "); }
@@ -65,6 +76,7 @@ async function loadAll() {
   } catch (e) {}
   try { var rv = await sb.from("reviews").select("*").order("date", {ascending: false}).order("created_at", {ascending: false}); reviews = rv.error ? [] : rv.data; }
   catch (e) { reviews = []; }
+  await loadPayments();
   // Галерея грузится отдельно: если таблицы ещё нет, остальной сайт всё равно работает.
   try { var g = await sb.from("gallery").select("*").order("created_at", {ascending: false}); gallery = g.error ? [] : g.data; }
   catch (e) { gallery = []; }
@@ -171,6 +183,16 @@ function vJ() {
     h += '<div class="card"><h3>Отметить посещаемость</h3><input type="date" data-c="jd" value="' + jd + '">';
     h += kids.length ? kids.map(function (k) { var v = day[k.id]; return '<div class="j"><span>' + esc(k.name) + '</span><span class="mk">' + [["p", "✓ Был"], ["a", "✗"], ["s", "🤒"]].map(function (b) { return '<button data-a="mark" data-k="' + esc(k.id) + '" data-v="' + b[0] + '" class="' + (v === b[0] ? b[0] : "") + '">' + b[1] + '</button>'; }).join("") + '</span></div>'; }).join("") : '<p class="mut">Сначала добавьте учеников во вкладке «Рейтинг».</p>';
     h += '<p class="mut">✓ был · ✗ пропуск · 🤒 болел (не считается пропуском)</p></div>';
+    // Оплата за месяц — только для тренера
+    var pay = payments[jm] || {}, paid = kids.filter(function (k) { return pay[k.id] != null; });
+    var sum = paid.reduce(function (a, k) { return a + (+pay[k.id] || 0); }, 0), mm = +jm.slice(5, 7);
+    h += '<div class="card"><h3>💰 Оплата за месяц <span class="mut">(видите только вы)</span></h3><input type="month" data-c="jm" value="' + jm + '">' +
+      '<div class="paysum"><div><b>' + paid.length + ' из ' + kids.length + '</b><span>оплатили за ' + MONTHS_N[mm - 1].toLowerCase() + '</span></div><div><b>' + money(sum) + ' ₸</b><span>собрано</span></div></div>' +
+      '<label class="chk"><input type="checkbox" data-c="onlydebt"' + (onlyDebt ? " checked" : "") + '> Показать только не оплативших (' + (kids.length - paid.length) + ')</label>' +
+      kids.filter(function (k) { return !onlyDebt || pay[k.id] == null; }).map(function (k) {
+        var on = pay[k.id] != null;
+        return '<div class="j"><span>' + esc(k.name) + '</span><button class="paybtn' + (on ? " on" : "") + '" data-a="pay" data-k="' + esc(k.id) + '">' + (on ? "✓ Оплачено" : "Не оплачено") + '</button></div>';
+      }).join("") + '<p class="mut">Нажмите на кнопку, чтобы отметить оплату или снять отметку. Сумма берётся из цены абонемента (' + money(prices.price) + ' ₸).</p></div>';
   }
   h += '<div class="card"><h3>Итоги за месяц</h3><input type="month" data-c="jm" value="' + jm + '"><table><tr><th>Ученик</th><th>Был</th><th>Проп.</th><th>Болел</th></tr>' + kids.map(function (k) { var r = mStat(k, jm); return '<tr><td>' + esc(k.name) + '</td><td>' + r.p + '</td><td>' + r.a + '</td><td>' + r.s + '</td></tr>'; }).join("") + '</table></div>';
   return h;
@@ -195,6 +217,8 @@ function kidSheet(k) {
   var s = season, n = bonusN(k, s);
   var h = '<div class="grab"></div><div class="row" style="justify-content:space-between"><h2 style="margin:0">' + esc(k.name) + '</h2><button class="g" data-a="close">Закрыть</button></div><p class="pt">' + total(k, s) + ' баллов · сезон ' + s + '</p>';
   h += '<div class="j"><span>За соревнования</span><b>' + compPts(k, s) + '</b></div><div class="j"><span>Месяцев без пропусков: ' + n + '</span><b>' + n * cfg.month + '</b></div>';
+  if (canEdit) { var cm = today().slice(0, 7), isPaid = (payments[cm] || {})[k.id] != null;
+    h += '<div class="j"><span>Оплата за ' + MONTHS_N[+cm.slice(5, 7) - 1].toLowerCase() + ' <span class="mut">(видите только вы)</span></span><button class="paybtn' + (isPaid ? " on" : "") + '" data-a="pay" data-m="' + cm + '" data-k="' + esc(k.id) + '">' + (isPaid ? "✓ Оплачено" : "Не оплачено") + '</button></div>'; }
   if (canEdit) h += '<button class="g" style="width:100%;margin-top:12px" data-a="delkid" data-k="' + esc(k.id) + '">Удалить ученика</button>';
   return h;
 }
@@ -465,6 +489,15 @@ document.addEventListener("click", function (e) {
     att[dd] = day; render();
     sb.from("att").upsert({day: dd, s: day}).then(function (r) { if (r.error) { console.error(r.error); alert("Не удалось сохранить отметку."); reload(); } });
   }
+  else if (a === "pay") {
+    // Отмечаем сразу на экране, потом сохраняем в базу.
+    var pmon = d.m || jm, pmap = payments[pmon] = Object.assign({}, payments[pmon] || {}), was = pmap[d.k] != null;
+    if (was) delete pmap[d.k]; else pmap[d.k] = prices.price;
+    render();
+    var q = was ? sb.from("payments").delete().eq("month", pmon).eq("kid_id", d.k)
+                : sb.from("payments").upsert({month: pmon, kid_id: d.k, amount: prices.price});
+    q.then(function (r) { if (r.error) { console.error(r.error); alert("Не удалось сохранить оплату." + (/payments/.test(r.error.message) ? "\nЗапустите в Supabase файл обновление-оплата.sql" : "")); reload(); } });
+  }
   else if (a === "addcomp") { var nm = $("cn").value.trim(), dt = $("cd").value; if (nm && dt) save(sb.from("comps").insert({name: nm, date: dt})); }
   else if (a === "addres") { var c = cc(d.c), kid = document.querySelector('[data-r="k' + d.c + '"]').value, p = +document.querySelector('[data-r="p' + d.c + '"]').value; if (c && kid) { var r = Object.assign({}, c.results); r[kid] = p; save(sb.from("comps").update({results: r}).eq("id", c.id)); } }
   else if (a === "rr") { var c2 = cc(d.c); if (c2) { var r2 = Object.assign({}, c2.results); delete r2[d.k]; save(sb.from("comps").update({results: r2}).eq("id", c2.id)); } }
@@ -517,7 +550,8 @@ document.addEventListener("change", function (e) {
   var t = e.target, c = t.dataset.c;
   if (c === "ss") { season = t.value; animNext = true; t.blur(); render(); }
   else if (c === "jd") { jd = t.value || today(); render(); }
-  else if (c === "jm") { jm = t.value || jm; render(); }
+  else if (c === "jm") { jm = t.value || jm; t.blur(); render(); }
+  else if (c === "onlydebt") { onlyDebt = t.checked; t.blur(); render(); }
   else if (c === "photo" && t.files.length && canEdit) { var files = Array.prototype.slice.call(t.files); t.blur(); uploadPhotos(t.dataset.id, files, t.parentNode); }
   else if (c === "galphoto" && t.files.length && canEdit) { var gf = Array.prototype.slice.call(t.files); t.blur(); uploadGallery(gf, t.parentNode); }
   else if (t.dataset.pf && canEdit) {
@@ -581,6 +615,7 @@ document.addEventListener("focusout", function () { setTimeout(function () { if 
 async function refreshUser(session) {
   user = session ? session.user : null; canEdit = false;
   if (user) { try { var r = await sb.rpc("is_admin"); canEdit = r.data === true; } catch (e) { console.error(e); } }
+  await loadPayments();
   render();
 }
 
