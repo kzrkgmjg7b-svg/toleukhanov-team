@@ -14,6 +14,9 @@ var TABS = ["r", "j", "h"], animNext = true, tabDir = 0;
 var page = "h", gallery = [], WA = "77757068548", topSeen = false, topPlayed = false;
 // Цена абонемента (тренер меняет на сайте; хранится в таблице config, строка "prices").
 var prices = {price: 15000, lessons: 12};
+var reviews = [], lastRev = "", lastRevAdd = null;
+var MONTHS = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"];
+function fmtDate(d) { if (!d) return ""; var p = String(d).split("-"); return (+p[2]) + " " + MONTHS[+p[1] - 1] + " " + p[0]; }
 function money(n) { return String(Math.round(+n || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, " "); }
 function openWA(text) { window.open("https://wa.me/" + WA + "?text=" + encodeURIComponent(text), "_blank", "noopener"); }
 function reduceMotion() { return window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches; }
@@ -59,6 +62,8 @@ async function loadAll() {
     var pr = await sb.from("config").select("*").eq("id", "prices").maybeSingle();
     if (pr.data && pr.data.data) { var pd = pr.data.data; if (+pd.price > 0) prices.price = +pd.price; if (+pd.lessons > 0) prices.lessons = +pd.lessons; }
   } catch (e) {}
+  try { var rv = await sb.from("reviews").select("*").order("date", {ascending: false}).order("created_at", {ascending: false}); reviews = rv.error ? [] : rv.data; }
+  catch (e) { reviews = []; }
   // Галерея грузится отдельно: если таблицы ещё нет, остальной сайт всё равно работает.
   try { var g = await sb.from("gallery").select("*").order("created_at", {ascending: false}); gallery = g.error ? [] : g.data; }
   catch (e) { gallery = []; }
@@ -228,8 +233,10 @@ function render() {
   document.querySelectorAll(".since-txt").forEach(function (e) { e.textContent = cfg.since ? ", тренируемся с " + cfg.since + " года" : ""; });
   $("home").classList.toggle("hidden", page !== "h");
   $("students").classList.toggle("hidden", page !== "s");
+  $("revpage").classList.toggle("hidden", page !== "r");
   $("m-h").classList.toggle("on", page === "h");
   $("m-s").classList.toggle("on", page === "s");
+  $("m-r").classList.toggle("on", page === "r");
   renderHome();
   onScroll();
   document.querySelectorAll("[data-f]").forEach(function (e) { e.value = cfg[e.dataset.f]; });
@@ -255,6 +262,77 @@ function render() {
 
 // ---------- Главная: топ-3 и галерея ----------
 var lastHome = "";
+// ---------- Отзывы ----------
+function revCard(r) {
+  var n = Math.max(1, Math.min(5, +r.stars || 5));
+  return '<div class="rc"><div class="rh"><div class="ra">' + esc(ini(r.name)) + '</div><div><div class="rn">' + esc(r.name) + '</div><div class="rd">' + esc(fmtDate(r.date)) + '</div></div></div>' +
+    '<div class="rst" aria-label="' + n + ' из 5">' + "★★★★★".slice(0, n) + '<span style="opacity:.25">' + "★★★★★".slice(n) + '</span></div>' +
+    '<p class="rt">' + esc(r.text) + '</p><span class="rsrc">Отзыв с 2ГИС</span>' +
+    (canEdit ? '<button class="phx" data-a="delrev" data-id="' + esc(r.id) + '" aria-label="Удалить отзыв">✕</button>' : "") + '</div>';
+}
+function renderReviews() {
+  var key = JSON.stringify([reviews, canEdit]);
+  if (key !== lastRev) {
+    lastRev = key;
+    $("homerev-sec").classList.toggle("hidden", !reviews.length);
+    $("homerev").innerHTML = '<div class="revs">' + reviews.slice(0, 6).map(revCard).join("") + '</div>';
+    var avg = reviews.length ? reviews.reduce(function (a, r) { return a + (+r.stars || 5); }, 0) / reviews.length : 0;
+    $("rsum").innerHTML = reviews.length ? '<b>' + avg.toFixed(1).replace(".", ",") + ' ★</b><span>' + reviews.length + ' ' + plural(reviews.length, "отзыв", "отзыва", "отзывов") + ' родителей</span>' : "";
+    $("revlist").innerHTML = reviews.length ? reviews.map(revCard).join("") : '<p class="mut">Отзывы скоро появятся.</p>';
+  }
+  if (lastRevAdd !== canEdit) {
+    lastRevAdd = canEdit;
+    $("revadd").innerHTML = canEdit ? '<div class="card radd"><h3>⚡ Быстрый перенос из 2ГИС (видите только вы)</h3>' +
+      '<p class="mut">1) Откройте страницу отзывов в 2ГИС на компьютере. 2) Нажмите Ctrl+A, затем Ctrl+C. 3) Щёлкните в поле ниже и нажмите Ctrl+V.</p>' +
+      '<textarea id="gis-raw" placeholder="Вставьте сюда всю страницу 2ГИС"></textarea>' +
+      '<button data-a="gisparse" style="width:100%;margin-top:8px">Найти отзывы</button><div id="gis-res"></div></div>' +
+      '<div class="card radd"><h3>Добавить один отзыв вручную</h3>' +
+      '<input id="ra-name" placeholder="Имя родителя, например: Айгерим К.">' +
+      '<div class="row"><select id="ra-stars"><option value="5">★★★★★ 5</option><option value="4">★★★★ 4</option><option value="3">★★★ 3</option><option value="2">★★ 2</option><option value="1">★ 1</option></select><input id="ra-date" type="date" value="' + today() + '"></div>' +
+      '<textarea id="ra-text" placeholder="Вставьте текст отзыва из 2ГИС"></textarea>' +
+      '<button data-a="addrev" style="width:100%;margin-top:8px">Добавить отзыв</button></div>' : "";
+  }
+}
+// Быстрый импорт: тренер копирует всю страницу отзывов 2ГИС (Ctrl+A, Ctrl+C) и вставляет сюда.
+// Каждый отзыв на 2ГИС выглядит так: имя → «N отзывов» → дата → текст → «Читать целиком» → «Полезно?».
+var DATE_RE = /^(сегодня|вчера|\d{1,2}\s+(января|февраля|марта|апреля|мая|июня|июля|августа|сентября|октября|ноября|декабря)(\s+\d{4})?)/i;
+function gisDate(s) {
+  var d = new Date(); s = s.toLowerCase();
+  if (/^вчера/.test(s)) d.setDate(d.getDate() - 1);
+  var m = s.match(/^(\d{1,2})\s+(\S+)(?:\s+(\d{4}))?/);
+  if (m && MONTHS.indexOf(m[2]) >= 0) d = new Date(+(m[3] || d.getFullYear()), MONTHS.indexOf(m[2]), +m[1]);
+  return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+}
+// «Alina Zhurabekova» → «Alina Z.» (только имя и первая буква фамилии)
+function shortName(n) {
+  var p = n.replace(/[ㅤ​ ]/g, " ").replace(/\s+\.$/, "").trim().split(/\s+/);
+  var isWord = function (w) { return /^[A-Za-zА-Яа-яЁёӘәҒғҚқҢңӨөҰұҮүҺһІі]/.test(w); };
+  if (!isWord(p[0])) return p.join(" ");
+  return p.length > 1 && isWord(p[1]) ? p[0] + " " + p[1].charAt(0).toUpperCase() + "." : p[0];
+}
+function parseGis(raw) {
+  var out = [], L = raw.split(/\r?\n/).map(function (s) { return s.trim(); }).filter(Boolean), starts = [];
+  // Начало отзыва: строка «N отзывов», за ней дата
+  for (var i = 1; i < L.length - 1; i++) if (/^\d+\s+отзыв(а|ов)?$/i.test(L[i]) && DATE_RE.test(L[i + 1])) starts.push(i);
+  starts.forEach(function (at, k) {
+    var end = k + 1 < starts.length ? starts[k + 1] - 1 : L.length, body = [];
+    for (var j = at + 2; j < end; j++) {
+      if (/^(Полезно\?|Карта)$/i.test(L[j])) break;
+      if (/^(Читать целиком|\d+|Ответ организации.*)$/i.test(L[j])) continue;
+      body.push(L[j]);
+    }
+    // Кружок с инициалами следующего автора (например «ЮВ») — не часть текста
+    if (k + 1 < starts.length && body.length && /^[A-ZА-ЯЁӘҒҚҢӨҰҮҺІ]{1,2}$/.test(body[body.length - 1])) body.pop();
+    var text = body.join("\n").trim();
+    if (text) out.push({name: shortName(L[at - 1]), stars: 5, date: gisDate(L[at + 1]), text: text});
+  });
+  // Не добавляем то, что уже есть на сайте
+  return out.filter(function (r) { return !reviews.some(function (x) { return x.text.trim() === r.text; }); });
+}
+var gisFound = [];
+
+function plural(n, a, b, c) { var m = n % 10, h = n % 100; return m === 1 && h !== 11 ? a : m >= 2 && m <= 4 && (h < 12 || h > 14) ? b : c; }
+
 var lastPrEdit = null;
 function renderPrices() {
   $("pr-price").textContent = money(prices.price);
@@ -268,6 +346,7 @@ function renderPrices() {
 function renderHome() {
   if (state !== "ready") return;
   renderPrices();
+  renderReviews();
   var cs = seasonOf(today());
   var top = rankedFor(cs).filter(function (x, i) { return i < 3 && x.t > 0; });
   var gl = galleryList();
@@ -395,6 +474,28 @@ document.addEventListener("click", function (e) {
       if (!/^https?:/.test(d.p)) sb.storage.from(BUCKET).remove([d.p]);
     }
   }
+  else if (a === "addrev") {
+    var rn = $("ra-name").value.trim(), rt = $("ra-text").value.trim();
+    if (!rn || !rt) { alert("Впишите имя и текст отзыва."); return; }
+    save(sb.from("reviews").insert({name: rn, stars: +$("ra-stars").value, date: $("ra-date").value || today(), text: rt}));
+    $("ra-name").value = ""; $("ra-text").value = "";
+  }
+  else if (a === "gisparse") {
+    gisFound = parseGis($("gis-raw").value);
+    $("gis-res").innerHTML = gisFound.length
+      ? '<p><b>Найдено новых отзывов: ' + gisFound.length + '</b></p>' + gisFound.map(function (r) { return '<div class="j"><span>' + esc(r.name) + '</span><span class="mut">' + esc(fmtDate(r.date)) + '</span></div>'; }).join("") +
+        '<button data-a="gisadd" style="width:100%;margin-top:10px">Добавить все (' + gisFound.length + ')</button>'
+      : '<p class="err">Новых отзывов не нашлось. Проверьте, что скопирована именно вкладка «Отзывы» в 2ГИС, или они уже добавлены.</p>';
+  }
+  else if (a === "gisadd") {
+    if (!gisFound.length) return;
+    b.disabled = true; b.textContent = "Добавляю…";
+    // Сохраняем порядок как в 2ГИС (первый — сверху)
+    var now = Date.now(), batch = gisFound.map(function (r, i) { return Object.assign({}, r, {created_at: new Date(now - i * 1000).toISOString()}); });
+    gisFound = [];
+    save(sb.from("reviews").insert(batch)).then(function () { $("gis-raw").value = ""; $("gis-res").innerHTML = '<p><b>Готово! Добавлено отзывов: ' + batch.length + '</b></p>'; });
+  }
+  else if (a === "delrev") { if (confirm("Удалить этот отзыв с сайта?")) save(sb.from("reviews").delete().eq("id", d.id)); }
   else if (a === "delgal") {
     if (confirm("Удалить это фото из галереи?")) {
       save(sb.from("gallery").delete().eq("id", d.id));
@@ -490,12 +591,12 @@ function looksSecret(key) {
 // ---------- Страницы, шапка, появление при прокрутке ----------
 function route() {
   var h = location.hash.replace("#", "");
-  var np = h === "students" ? "s" : "h";
+  var np = h === "students" ? "s" : h === "reviews" ? "r" : "h";
   if (np !== page) {
     page = np;
     if (page === "s") animNext = true;
     render();
-    var el = $(page === "s" ? "students" : "home");
+    var el = $(page === "s" ? "students" : page === "r" ? "revpage" : "home");
     if (!reduceMotion()) { el.classList.remove("page-in"); void el.offsetWidth; el.classList.add("page-in"); }
     // На главной можно сразу прыгнуть к разделу (например, #signup), иначе — наверх.
     var target = page === "h" && h && document.getElementById(h);
@@ -506,7 +607,7 @@ function route() {
 }
 window.addEventListener("hashchange", route);
 
-function onScroll() { $("top").classList.toggle("solid", window.scrollY > 40 || page === "s"); }
+function onScroll() { $("top").classList.toggle("solid", window.scrollY > 40 || page !== "h"); }
 window.addEventListener("scroll", onScroll, {passive: true});
 
 var io = null;
@@ -528,7 +629,7 @@ if ("IntersectionObserver" in window) {
   }, {threshold: 0.35}).observe($("hometop"));
 } else { topSeen = true; }
 
-page = location.hash === "#students" ? "s" : "h";
+page = location.hash === "#students" ? "s" : location.hash === "#reviews" ? "r" : "h";
 onScroll(); revealCheck();
 
 // Демо с выдуманными учениками — только при просмотре на своём компьютере (http://localhost:8765/?demo).
@@ -538,7 +639,11 @@ function demo() {
   kids = [["a", "Қасым Ислам"], ["b", "Дана Ким"], ["c", "Ерлан Тұрсын"], ["d", "Айдар Серікұлы"], ["e", "Мирас Ахмет"]].map(function (x) { return {id: x[0], name: x[1], events: []}; });
   comps = [{id: "x", name: "Турнир о памяти Разуваева", date: "2026-11-29", results: {a: 1, b: 2, c: 3, d: 0},
     photos: ["https://picsum.photos/id/1011/1000/700", "https://picsum.photos/id/1012/1000/700", "https://picsum.photos/id/1015/1000/700"]}];
-  gallery = [{id: "g1", path: "img/hero.jpg"}, {id: "g2", path: "https://picsum.photos/id/1025/800/800"}];
+  gallery = [{id: "g1", path: "hero.jpg"}, {id: "g2", path: "https://picsum.photos/id/1025/800/800"}];
+  // Выдуманные отзывы только для демо (на сайте будут настоящие из базы).
+  reviews = [{id: "r1", name: "Родитель А.", stars: 5, date: "2026-12-02", text: "Демо-отзыв: здесь будет текст из 2ГИС. Карточка показывает имя, дату и звёзды."},
+    {id: "r2", name: "Родитель Б.", stars: 5, date: "2026-12-01", text: "Второй демо-отзыв, чуть длиннее, чтобы было видно, как длинный текст аккуратно обрезается на главной странице, а целиком показывается во вкладке «Отзывы». Ещё немного текста для проверки обрезки длинных отзывов на маленьком экране телефона."},
+    {id: "r3", name: "Родитель В.", stars: 4, date: "2026-11-28", text: "Третий демо-отзыв."}];
   att = {}; animNext = true; render();
   $("foot").textContent = "Демо-режим: выдуманные данные, база не трогается";
 }
