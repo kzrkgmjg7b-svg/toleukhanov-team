@@ -25,8 +25,8 @@ function ini(name) { return String(name || "?").trim().split(/\s+/).slice(0, 2).
 function $(i) { return document.getElementById(i); }
 function esc(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) { return {"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]; }); }
 function today() { var d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); }
-// Сезон: с июня по май (лето входит в новый сезон). Месяц начала — SEASON_START.
-var SEASON_START = 6;
+// Сезон: с мая по апрель (май–октябрь 2026 — это сезон 2026/2027). Месяц начала — SEASON_START.
+var SEASON_START = 5;
 function seasonOf(s) { var y = +s.slice(0, 4), m = +s.slice(5, 7); return m >= SEASON_START ? y + "/" + (y + 1) : (y - 1) + "/" + y; }
 season = seasonOf(today()); jd = today(); jm = today().slice(0, 7);
 
