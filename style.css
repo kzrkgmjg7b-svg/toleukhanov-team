@@ -1,0 +1,48 @@
+/* Цвета эмблемы: красный --ac и чёрный --blk. Тёмная тема включается сама по настройке телефона. */
+:root{--bg:#f4efe6;--card:#fffdf9;--tx:#1a1414;--mut:#7a6f6a;--ac:#c8201c;--bd:#e6ddd0;--blk:#141010;--gold:#d4a017;--sil:#9aa0a6;--bro:#b0703c;box-sizing:border-box}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#120e0e;--card:#1f1818;--tx:#f4ede6;--mut:#a89c95;--bd:#382c2b}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#120e0e;--card:#1f1818;--tx:#f4ede6;--mut:#a89c95;--bd:#382c2b}
+*{box-sizing:border-box}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding-bottom:env(safe-area-inset-bottom,0px)}
+header{background:var(--blk);color:#f4efe6;padding:calc(14px + env(safe-area-inset-top,0px)) 16px 14px;border-bottom:4px solid var(--ac)}
+.hd{max-width:600px;margin:0 auto;display:flex;align-items:center;gap:14px}
+.logo{width:68px;height:68px;border-radius:50%;object-fit:cover;flex:none;border:2px solid var(--ac)}
+h1{margin:0;font-size:21px;letter-spacing:.5px;line-height:1.1}
+.sub{color:#e0a09c;font-size:13px;margin-top:3px}
+.wrap{max-width:600px;margin:0 auto;padding:12px 16px 24px}
+nav{display:flex;gap:6px;margin:4px 0 12px}
+nav button{flex:1;background:var(--card);color:var(--tx);border:1px solid var(--bd);padding:10px 4px;font-weight:600}
+nav button.on{background:var(--ac);color:#fff;border-color:var(--ac)}
+select,input{font:inherit;color:var(--tx);background:var(--card);border:1px solid var(--bd);border-radius:10px;padding:10px;width:100%;min-width:0}
+button{font:inherit;border:0;border-radius:10px;padding:10px 14px;background:var(--ac);color:#fff;cursor:pointer}
+button:disabled{opacity:.6;cursor:default}
+button.g{background:transparent;color:var(--mut);border:1px solid var(--bd)}
+button.x{background:transparent;color:var(--ac);padding:2px 8px}
+.row{display:flex;gap:8px;align-items:center;margin:6px 0}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:12px 14px;margin:8px 0}
+.k{display:flex;align-items:center;gap:12px;cursor:pointer}
+.rank{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;font-weight:700;background:var(--bd);flex:none}
+.r1{background:var(--gold);color:#fff}.r2{background:var(--sil);color:#fff}.r3{background:var(--bro);color:#fff}
+.nm{flex:1;font-weight:600}.pt{font-weight:700;font-size:18px;color:var(--ac)}
+.mut{color:var(--mut);font-size:14px}
+h3{margin:0 0 8px;font-size:15px}
+.mk{display:flex;gap:4px}.mk button{padding:8px 10px;background:var(--bd);color:var(--tx);font-size:14px}
+.mk button.p{background:#2e8b57;color:#fff}.mk button.a{background:var(--ac);color:#fff}.mk button.s{background:#d98c1f;color:#fff}
+.j{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid var(--bd)}
+table{width:100%;border-collapse:collapse;font-size:14px}th,td{padding:6px 4px;text-align:center;border-bottom:1px solid var(--bd)}th:first-child,td:first-child{text-align:left}
+.ph{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:8px 0}
+.phi{position:relative}
+.ph img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:8px;display:block;cursor:zoom-in}
+.phx{position:absolute;top:4px;right:4px;background:rgba(0,0,0,.6);color:#fff;padding:2px 8px;font-size:13px;border-radius:8px}
+.up{display:inline-block;flex:1;text-align:center;background:var(--blk);color:#fff;border-radius:10px;padding:10px 14px;cursor:pointer}
+.up input{display:none}
+.up.busy{opacity:.6;pointer-events:none}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:flex-end;justify-content:center;z-index:20}
+.sheet{background:var(--bg);width:100%;max-width:600px;max-height:88%;overflow:auto;border-radius:18px 18px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom,0px))}
+.sheet form input{margin:6px 0}
+.sheet .big{width:100%;border-radius:10px;display:block}
+.err{color:var(--ac);font-size:14px;min-height:1em;margin:4px 0}
+.foot{max-width:600px;margin:0 auto;padding:0 16px calc(28px + env(safe-area-inset-bottom,0px));text-align:center;color:var(--mut);font-size:14px}
+.lnk{background:none;color:var(--mut);padding:4px 6px;text-decoration:underline}
+.hide{display:none}
