@@ -93,48 +93,64 @@ async function save(q) {
 }
 
 // Уменьшаем фото с телефона до 1600 px, чтобы не забивать бесплатное хранилище (1 ГБ).
+// Ограничение по времени: если что-то зависло, не ждём бесконечно.
+function withTimeout(p, ms, what) { return Promise.race([p, new Promise(function (_, rej) { setTimeout(function () { rej(new Error(what)); }, ms); })]); }
+function drawToJpeg(src, w, h) {
+  var sc = Math.min(1, 1600 / Math.max(w, h)), c = document.createElement("canvas");
+  c.width = Math.round(w * sc); c.height = Math.round(h * sc);
+  c.getContext("2d").drawImage(src, 0, 0, c.width, c.height);
+  return new Promise(function (res) { c.toBlob(res, "image/jpeg", 0.85); });
+}
+// Уменьшаем фото с телефона до 1600 px (≈300–700 КБ). Два способа: быстрый и запасной (для фото с айфона).
 async function shrink(file) {
+  try { var bmp = await withTimeout(createImageBitmap(file), 20000, "decode"); var b1 = await drawToJpeg(bmp, bmp.width, bmp.height); if (b1) return b1; } catch (e) {}
   try {
-    var bmp = await createImageBitmap(file);
-    var sc = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
-    var c = document.createElement("canvas");
-    c.width = Math.round(bmp.width * sc); c.height = Math.round(bmp.height * sc);
-    c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
-    var blob = await new Promise(function (res) { c.toBlob(res, "image/jpeg", 0.85); });
-    return blob || file;
-  } catch (e) { return file; }
+    var url = URL.createObjectURL(file);
+    var img = await withTimeout(new Promise(function (res, rej) { var im = new Image(); im.onload = function () { res(im); }; im.onerror = rej; im.src = url; }), 20000, "decode");
+    var b2 = await drawToJpeg(img, img.naturalWidth, img.naturalHeight); URL.revokeObjectURL(url);
+    if (b2) return b2;
+  } catch (e) {}
+  return null; // браузер не смог прочитать фото — такое у других тоже не откроется (было бы чёрным квадратом)
+}
+// Загружает фото по одному, показывает прогресс. Возвращает список путей удачно загруженных.
+async function uploadFiles(files, label, prefix) {
+  var done = [], errs = [], orig = label.firstChild.textContent;
+  label.classList.add("busy");
+  for (var i = 0; i < files.length; i++) {
+    label.firstChild.textContent = "Загрузка " + (i + 1) + " из " + files.length + "… ";
+    try {
+      var blob = await shrink(files[i]);
+      if (!blob) throw new Error("decode");
+      if (blob.size > 10 * 1024 * 1024) throw new Error("big");
+      var path = prefix + "/" + Date.now() + "-" + Math.random().toString(36).slice(2, 8) + ".jpg";
+      var up = await withTimeout(sb.storage.from(BUCKET).upload(path, blob, {contentType: blob.type && blob.type !== "image/heic" ? blob.type : "image/jpeg", cacheControl: "31536000"}), 90000, "timeout");
+      if (up.error) throw up.error;
+      done.push(path);
+    } catch (e) {
+      console.error(e);
+      var em = e && e.message;
+      errs.push((files[i].name || "фото") + ": " + (em === "decode" ? "не удалось открыть фото (возможно, формат HEIC)" : em === "big" ? "слишком большое (больше 10 МБ)" : em === "timeout" ? "долго грузится — проверьте интернет" : em || "ошибка"));
+    }
+  }
+  // Кнопку всегда возвращаем в обычный вид
+  label.classList.remove("busy"); label.firstChild.textContent = orig;
+  if (errs.length) alert("Не удалось загрузить фото: " + errs.length + " из " + files.length + "\n" + errs.join("\n") +
+    "\n\nСовет: на айфоне можно сделать скриншот фото и загрузить скриншот, или в Настройки → Камера → Форматы выбрать «Наиболее совместимый».");
+  return done;
 }
 async function uploadPhotos(compId, files, label) {
-  var c = cc(compId); if (!c) return;
-  label.classList.add("busy"); label.firstChild.textContent = "Загрузка… ";
-  var added = [], failed = 0;
-  for (var i = 0; i < files.length; i++) {
-    try {
-      var blob = await shrink(files[i]);
-      var path = compId + "/" + Date.now() + "-" + Math.random().toString(36).slice(2, 8) + ".jpg";
-      var up = await sb.storage.from(BUCKET).upload(path, blob, {contentType: blob.type || "image/jpeg", cacheControl: "31536000"});
-      if (up.error) throw up.error;
-      added.push(path);
-    } catch (e) { console.error(e); failed++; }
-  }
-  if (failed) alert("Не удалось загрузить фото: " + failed + " из " + files.length);
-  if (added.length) await save(sb.from("comps").update({photos: (c.photos || []).concat(added)}).eq("id", compId));
-  else render();
+  try {
+    var added = await uploadFiles(files, label, compId), c = cc(compId);
+    if (added.length && c) { await save(sb.from("comps").update({photos: (c.photos || []).concat(added)}).eq("id", compId)); return; }
+  } catch (e) { console.error(e); }
+  render(); // в любом случае возвращаем кнопку в обычный вид
 }
 async function uploadGallery(files, label) {
-  label.classList.add("busy"); label.firstChild.textContent = "Загрузка… ";
-  var rows = [], failed = 0;
-  for (var i = 0; i < files.length; i++) {
-    try {
-      var blob = await shrink(files[i]);
-      var path = "gallery/" + Date.now() + "-" + Math.random().toString(36).slice(2, 8) + ".jpg";
-      var up = await sb.storage.from(BUCKET).upload(path, blob, {contentType: blob.type || "image/jpeg", cacheControl: "31536000"});
-      if (up.error) throw up.error;
-      rows.push({path: path});
-    } catch (e) { console.error(e); failed++; }
-  }
-  if (failed) alert("Не удалось загрузить фото: " + failed + " из " + files.length);
-  if (rows.length) await save(sb.from("gallery").insert(rows)); else render();
+  try {
+    var paths = await uploadFiles(files, label, "gallery");
+    if (paths.length) { await save(sb.from("gallery").insert(paths.map(function (p) { return {path: p}; }))); return; }
+  } catch (e) { console.error(e); }
+  render();
 }
 // Все фото для галереи: сначала из галереи, потом с соревнований (новые сверху).
 function galleryList() {
