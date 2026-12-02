@@ -19,13 +19,19 @@ var reviews = [], lastRev = "", lastRevAdd = null;
 var payments = {}, onlyDebt = false;
 var MONTHS_N = ["Январь", "Февраль", "Март", "Апрель", "Май", "Июнь", "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь"];
 async function loadPayments() {
-  if (!canEdit || !sb || !sb.from) { payments = {}; return; }
+  if (!canEdit || !sb || !sb.from) { payments = {}; notes = {}; return; }
   try {
     var r = await sb.from("payments").select("month,kid_id,amount");
     payments = {};
     if (!r.error) r.data.forEach(function (p) { (payments[p.month] = payments[p.month] || {})[p.kid_id] = p.amount; });
   } catch (e) { payments = {}; }
+  // Причины баллов от тренера — тоже только для тренера
+  try { var bn = await sb.from("bonus_notes").select("id,reason"); notes = {}; if (!bn.error) bn.data.forEach(function (x) { notes[x.id] = x.reason; }); }
+  catch (e) { notes = {}; }
 }
+var notes = {};
+function uid() { return (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : "xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx".replace(/x/g, function () { return (Math.random() * 16 | 0).toString(16); }); }
+function seasonEvents(k, s) { return (k.events || []).filter(function (e) { return e.date && seasonOf(e.date) === s; }); }
 var MONTHS = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"];
 function fmtDate(d) { if (!d) return ""; var p = String(d).split("-"); return (+p[2]) + " " + MONTHS[+p[1] - 1] + " " + p[0]; }
 function money(n) { return String(Math.round(+n || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, " "); }
@@ -267,6 +273,18 @@ function kidSheet(k) {
   var s = isArchive(season) ? seasonOf(today()) : season, n = bonusN(k, s);
   var h = '<div class="grab"></div><div class="row" style="justify-content:space-between"><h2 style="margin:0">' + esc(k.name) + '</h2><button class="g" data-a="close">Закрыть</button></div><p class="pt">' + total(k, s) + ' баллов · сезон ' + s + '</p>';
   h += '<div class="j"><span>За соревнования</span><b>' + compPts(k, s) + '</b></div><div class="j"><span>Месяцев без пропусков: ' + n + '</span><b>' + n * cfg.month + '</b></div>';
+  var ev = seasonEvents(k, s), evSum = ev.reduce(function (a, e) { return a + (+e.points || 0); }, 0);
+  // Родители видят только сумму, без причин
+  if (ev.length) h += '<div class="j"><span>Дополнительные баллы</span><b>' + (evSum > 0 ? "+" : "") + evSum + '</b></div>';
+  if (canEdit) {
+    h += '<div class="bonus"><h3>⭐ Баллы от тренера <span class="mut">(причины видите только вы)</span></h3>';
+    h += ev.slice().sort(function (a, b) { return a.date < b.date ? 1 : -1; }).map(function (e) {
+      var p = +e.points || 0;
+      return '<div class="j"><span><b class="' + (p < 0 ? "neg" : "posv") + '">' + (p > 0 ? "+" : "") + p + '</b> · ' + esc(fmtDate(e.date)) + (notes[e.id] ? ' · ' + esc(notes[e.id]) : '') + '</span><button class="x" data-a="delbonus" data-k="' + esc(k.id) + '" data-id="' + esc(e.id || "") + '" aria-label="Удалить">✕</button></div>';
+    }).join("");
+    h += '<div class="row"><input type="number" id="bn-pts" placeholder="Баллы, напр. 3 или -2" style="max-width:150px"><input type="date" id="bn-date" value="' + today() + '"></div>' +
+      '<input id="bn-reason" placeholder="За что (видите только вы)"><button data-a="addbonus" data-k="' + esc(k.id) + '" style="width:100%;margin-top:8px">Начислить</button></div>';
+  }
   if (canEdit) { var cm = today().slice(0, 7), isPaid = (payments[cm] || {})[k.id] != null;
     h += '<div class="j"><span>Оплата за ' + MONTHS_N[+cm.slice(5, 7) - 1].toLowerCase() + ' <span class="mut">(видите только вы)</span></span><button class="paybtn' + (isPaid ? " on" : "") + '" data-a="pay" data-m="' + cm + '" data-k="' + esc(k.id) + '">' + (isPaid ? "✓ Оплачено" : "Не оплачено") + '</button></div>'; }
   if (canEdit) h += '<button class="g" style="width:100%;margin-top:12px" data-a="delkid" data-k="' + esc(k.id) + '">Удалить ученика</button>';
@@ -541,6 +559,29 @@ document.addEventListener("click", function (e) {
     if (day[d.k] === d.v) delete day[d.k]; else day[d.k] = d.v;
     att[dd] = day; render();
     sb.from("att").upsert({day: dd, s: day}).then(function (r) { if (r.error) { console.error(r.error); alert("Не удалось сохранить отметку."); reload(); } });
+  }
+  else if (a === "addbonus") {
+    var bk = kids.find(function (x) { return x.id === d.k; }), pts = parseInt($("bn-pts").value, 10), bdate = $("bn-date").value || today(), reason = $("bn-reason").value.trim();
+    if (!bk) return;
+    if (!pts) { alert("Впишите количество баллов, например 3 или -2."); return; }
+    if (isArchive(seasonOf(bdate))) { alert("Эта дата в архивном сезоне " + seasonOf(bdate) + " — там баллы не считаются. Выберите дату текущего сезона."); return; }
+    var nid = uid(), evs = (bk.events || []).concat([{id: nid, date: bdate, points: pts}]);
+    b.disabled = true;
+    (async function () {
+      if (reason) {
+        var nr = await sb.from("bonus_notes").insert({id: nid, kid_id: bk.id, reason: reason});
+        if (nr.error) { b.disabled = false; alert("Не удалось сохранить причину." + (/bonus_notes/.test(nr.error.message) ? "\nЗапустите в Supabase файл обновление-бонусы.sql" : "\n" + nr.error.message)); return; }
+        notes[nid] = reason;
+      }
+      await save(sb.from("kids").update({events: evs}).eq("id", bk.id));
+    })();
+  }
+  else if (a === "delbonus") {
+    var dk = kids.find(function (x) { return x.id === d.k; });
+    if (!dk || !confirm("Удалить эти баллы?")) return;
+    var left = (dk.events || []).filter(function (e) { return (e.id || "") !== d.id; });
+    save(sb.from("kids").update({events: left}).eq("id", dk.id));
+    if (d.id) sb.from("bonus_notes").delete().eq("id", d.id).then(function () {});
   }
   else if (a === "pay") {
     // Отмечаем сразу на экране, потом сохраняем в базу.
