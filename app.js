@@ -185,8 +185,9 @@ function resultRow(c) {
 
 function rankedFor(s) {
   var arr = kids.map(function (k) { return {k: k, t: total(k, s)}; }).sort(function (a, b) { return b.t - a.t || String(a.k.name).localeCompare(String(b.k.name)); });
+  // Места без пропусков: 1, 2, 2, 3 (у кого поровну баллов — одно место, следующее идёт по порядку)
   var r = 0, pv = null;
-  return arr.map(function (x, i) { if (x.t !== pv) { r = i + 1; pv = x.t; } return {k: x.k, t: x.t, r: r}; });
+  return arr.map(function (x) { if (x.t !== pv) { r++; pv = x.t; } return {k: x.k, t: x.t, r: r}; });
 }
 // Пьедестал 2 — 1 — 3 для первых трёх учеников с баллами
 function podium(top) {
@@ -196,6 +197,12 @@ function podium(top) {
     return '<div class="pc ' + cls + '" data-a="open" data-k="' + esc(x.k.id) + '"><div class="av r' + x.r + '">' + esc(ini(x.k.name)) + '</div><div class="pn">' + esc(x.k.name) + '</div><div class="pp" data-n="' + x.t + '">' + x.t + '</div><div class="ped r' + x.r + '"><span>' + x.r + '</span></div></div>';
   };
   return '<div class="pod">' + slot(top[1], "p2") + slot(top[0], "p1") + slot(top[2], "p3") + '</div>';
+}
+// Защита от ошибки с годом: дата не из выбранного сезона — спрашиваем.
+function dateOkForSeason(dt) {
+  var ds = seasonOf(dt);
+  if (ds === season) return true;
+  return confirm("Дата " + fmtDate(dt) + " относится к сезону " + ds + (isArchive(ds) ? " (архив)" : "") + ", а сейчас выбран сезон " + season + ".\n\nПроверьте год. Всё равно сохранить с этой датой?");
 }
 function archiveNote() { return '<div class="card arch"><h3>🗂 Сезон ' + season + ' — архив</h3><p class="mut">Соревнования этого сезона сохранены на память: места и фото есть, а баллы в рейтинг не начисляются.</p></div>'; }
 function vR() {
@@ -207,7 +214,10 @@ function vR() {
   if (!kids.length) h += '<p class="mut">' + (canEdit ? "Добавьте первого ученика ниже." : "Список пока пуст.") + '</p>';
   if (canEdit) {
     h += '<div class="card"><h3>Добавить ученика</h3><div class="row"><input id="nk" placeholder="Имя и фамилия"><button data-a="addkid">Добавить</button></div></div>';
-    h += '<div class="card"><h3>Баллы</h3><div class="row"><input type="number" data-f="p1"><input type="number" data-f="p2"><input type="number" data-f="p3"></div><p class="mut">1, 2, 3 место</p><div class="row"><input type="number" data-f="part"><input type="number" data-f="month"></div><p class="mut">Участие · Месяц без пропусков (начисляются сами)</p><div class="row"><input type="number" data-f="since" placeholder="Год открытия школы"></div></div>';
+    var fld = function (f, label) { return '<label class="fld"><span>' + label + '</span><input type="number" data-f="' + f + '"></label>'; };
+    h += '<div class="card"><h3>Баллы</h3><div class="row">' + fld("p1", "🥇 1 место") + fld("p2", "🥈 2 место") + fld("p3", "🥉 3 место") + '</div>' +
+      '<div class="row">' + fld("part", "Участие") + fld("month", "Месяц без пропусков") + '</div></div>' +
+      '<div class="card"><h3>О школе</h3><div class="row">' + fld("since", "Год открытия школы (на сайте: «с … года»)") + '</div></div>';
   }
   return h;
 }
@@ -243,7 +253,9 @@ function vH() {
   if (!list.length) h += '<p class="mut">В этом сезоне соревнований пока нет.</p>';
   list.forEach(function (c) {
     var res = Object.keys(c.results || {}).sort(function (a, b) { return (c.results[a] || 9) - (c.results[b] || 9); });
-    h += '<div class="card"><h3>' + esc(c.name) + '</h3><div class="mut">' + esc(c.date) + '</div>';
+    h += '<div class="card"><h3>' + esc(c.name) + '</h3>' + (canEdit
+      ? '<label class="cdate mut">Дата: <input type="date" data-c="cdate" data-id="' + esc(c.id) + '" value="' + esc(c.date) + '"></label>'
+      : '<div class="mut">' + esc(fmtDate(c.date)) + '</div>');
     if ((c.photos || []).length) h += '<div class="ph">' + c.photos.map(function (p, i) { var u = photoUrl(p); return '<div class="phi"><img loading="lazy" alt="" src="' + esc(u) + '" data-a="zoom" data-c="' + esc(c.id) + '" data-i="' + i + '">' + (canEdit ? '<button class="phx" data-a="delphoto" data-c="' + esc(c.id) + '" data-p="' + esc(p) + '" aria-label="Удалить фото">✕</button>' : "") + '</div>'; }).join("") + '</div>';
     h += res.map(function (id) { var k = kids.find(function (x) { return x.id === id; }); return k ? '<div class="j"><span>' + esc(k.name) + '</span><span>' + pl(c.results[id]) + (canEdit ? ' <button class="x" data-a="rr" data-c="' + esc(c.id) + '" data-k="' + esc(id) + '">✕</button>' : "") + '</span></div>' : ""; }).join("");
     if (canEdit) h += resultRow(c) + '<div class="row"><label class="up">📷 Добавить фото<input type="file" accept="image/*" multiple data-c="photo" data-id="' + esc(c.id) + '"></label><button class="g" data-a="delcomp" data-c="' + esc(c.id) + '">Удалить</button></div>';
@@ -539,7 +551,12 @@ document.addEventListener("click", function (e) {
                 : sb.from("payments").upsert({month: pmon, kid_id: d.k, amount: prices.price});
     q.then(function (r) { if (r.error) { console.error(r.error); alert("Не удалось сохранить оплату." + (/payments/.test(r.error.message) ? "\nЗапустите в Supabase файл обновление-оплата.sql" : "")); reload(); } });
   }
-  else if (a === "addcomp") { var nm = $("cn").value.trim(), dt = $("cd").value; if (nm && dt) save(sb.from("comps").insert({name: nm, date: dt})); }
+  else if (a === "addcomp") {
+    var nm = $("cn").value.trim(), dt = $("cd").value;
+    if (!nm || !dt) { alert("Впишите название и дату."); return; }
+    if (!dateOkForSeason(dt)) return;
+    save(sb.from("comps").insert({name: nm, date: dt}));
+  }
   else if (a === "addres") {
     var c = cc(d.c), ks = document.querySelector('[data-r="k' + d.c + '"]'), ps = document.querySelector('[data-r="p' + d.c + '"]');
     if (c && ks && ks.value) {
@@ -603,6 +620,17 @@ document.addEventListener("change", function (e) {
   else if (c === "jd") { jd = t.value || today(); render(); }
   else if (c === "jm") { jm = t.value || jm; t.blur(); render(); }
   else if (c === "onlydebt") { onlyDebt = t.checked; t.blur(); render(); }
+  else if (c === "cdate" && canEdit) {
+    var cc1 = cc(t.dataset.id), nd = t.value;
+    if (!cc1 || !nd || nd === cc1.date) return;
+    var yy = +nd.slice(0, 4); if (yy < 2000 || yy > 2100) return; // год ещё вводится
+
+    var ns = seasonOf(nd);
+    if (!confirm("Поменять дату «" + cc1.name + "» на " + fmtDate(nd) + "?\nСоревнование будет в сезоне " + ns + (isArchive(ns) ? " (архив, без баллов)" : "") + ".")) { t.value = cc1.date; return; }
+    t.blur();
+    if (ns !== season) { season = ns; } // переходим в сезон, куда переехало соревнование
+    save(sb.from("comps").update({date: nd}).eq("id", cc1.id));
+  }
   else if (t.dataset.r) { var rid = t.dataset.r.slice(1); selR[rid] = selR[rid] || {}; selR[rid][t.dataset.r.charAt(0)] = t.value; }
   else if (c === "photo" && t.files.length && canEdit) { var files = Array.prototype.slice.call(t.files); t.blur(); uploadPhotos(t.dataset.id, files, t.parentNode); }
   else if (c === "galphoto" && t.files.length && canEdit) { var gf = Array.prototype.slice.call(t.files); t.blur(); uploadGallery(gf, t.parentNode); }
