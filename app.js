@@ -70,8 +70,9 @@ function vZ() {
     h += '<div class="card"><h3>Данные для заявки</h3><p class="mut">Заполняются один раз и запоминаются. Возраст считается сам на дату турнира.</p>';
     sel.forEach(function (k) {
       var d = details[k.id] || {}, age = ageOn(d.birth, Z.date);
-      h += '<div class="zrow"><div class="zn"><b>' + esc(k.name) + '</b><span class="mut">' + (age !== "" ? age + " лет" : "нет даты рождения") + '</span></div>' +
+      h += '<div class="zrow"><div class="zn"><b>' + esc(k.name) + '</b></div>' +
         '<div class="row"><label class="fld"><span>Дата рождения</span><input type="date" data-c="zd" data-zf="birth" data-id="' + esc(k.id) + '" value="' + esc(d.birth || "") + '"></label>' +
+        '<div class="fld" style="max-width:96px"><span>Полных лет</span><div class="zage' + (age === "" ? " empty" : "") + '" title="Считается сам на дату турнира">' + (age !== "" ? age : "—") + '</div></div>' +
         '<label class="fld" style="max-width:90px"><span>Вес, кг</span><input type="number" step="0.1" data-c="zd" data-zf="weight" data-id="' + esc(k.id) + '" value="' + esc(d.weight == null ? "" : d.weight) + '"></label></div>' +
         '<div class="row"><label class="fld" style="max-width:80px"><span>Кю</span><input type="number" data-c="zd" data-zf="kyu" data-id="' + esc(k.id) + '" value="' + esc(d.kyu == null ? "" : d.kyu) + '"></label>' +
         '<label class="fld" style="max-width:90px"><span>Пол</span><select data-c="zd" data-zf="gender" data-id="' + esc(k.id) + '"><option value=""' + (!d.gender ? " selected" : "") + '>—</option><option value="m"' + (d.gender === "m" ? " selected" : "") + '>м</option><option value="f"' + (d.gender === "f" ? " selected" : "") + '>д</option></select></label>' +
@@ -766,12 +767,20 @@ document.addEventListener("change", function (e) {
     else if (zf === "kyu") zv = raw === "" ? null : parseInt(raw, 10);
     else zv = raw === "" ? null : raw;
     if (zv !== null && typeof zv === "number" && isNaN(zv)) { alert("Введите число."); return; }
+    // Дата рождения: пока год вводится (0002, 0020…), ничего не делаем — ждём полный год
+    if (zf === "birth" && zv) { var by = +zv.slice(0, 4); if (by < 1990 || by > new Date().getFullYear()) return; }
     var row = Object.assign({kid_id: zid, birth: null, weight: null, kyu: null, gender: null, category: null}, details[zid] || {});
     row[zf] = zv; delete row.updated_at; details[zid] = row;
     sb.from("kid_details").upsert(row).then(function (r) {
       if (r.error) { console.error(r.error); alert("Не удалось сохранить." + (/kid_details/.test(r.error.message) ? "\nЗапустите в Supabase файл обновление-заявки.sql" : "\n" + r.error.message)); }
     });
-    if (zf === "birth" || zf === "gender") { t.blur(); render(); } // пересчитать возраст и подсказку
+    // Возраст и подсказку обновляем прямо на месте, без перерисовки — чтобы не сбивать ввод
+    var zrow = t.closest(".zrow");
+    if (zrow) {
+      var zd2 = details[zid], zage = ageOn(zd2.birth, Z.date), box = zrow.querySelector(".zage"), catIn = zrow.querySelector('[data-zf="category"]');
+      if (box) { box.textContent = zage !== "" ? zage : "—"; box.classList.toggle("empty", zage === ""); }
+      if (catIn) catIn.placeholder = catHint(zage, zd2.gender);
+    }
   }
   else if (c === "cdate" && canEdit) {
     var cc1 = cc(t.dataset.id), nd = t.value;

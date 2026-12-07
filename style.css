@@ -209,6 +209,8 @@ table{width:100%;border-collapse:collapse;font-size:14px}th,td{padding:6px 4px;t
 .zk{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--bd);cursor:pointer;font-weight:600}
 .zk:last-child{border-bottom:0}
 .zk input{width:20px;height:20px;accent-color:var(--ac);flex:none}
+.zage{display:flex;align-items:center;justify-content:center;height:44px;border-radius:10px;background:rgba(216,35,30,.15);border:1px solid rgba(216,35,30,.5);font-weight:900;font-size:20px;color:#fff}
+.zage.empty{background:var(--bg);border-color:var(--bd);color:var(--mut);font-size:16px}
 .zrow{border-top:1px solid var(--bd);padding:10px 0}
 .zn{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:4px}
 .bonus{margin-top:14px;padding:12px;border:1px dashed rgba(246,195,67,.5);border-radius:14px;background:rgba(246,195,67,.05)}
