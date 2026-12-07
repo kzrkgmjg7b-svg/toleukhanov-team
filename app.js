@@ -402,8 +402,14 @@ function render() {
   else m = tab === "r" ? vR() : tab === "j" ? vJ() : tab === "z" ? vZ() : vH();
   // Сохраняем место прокрутки, чтобы страница не прыгала вверх после сохранения
   var keepY = window.scrollY;
+  // В заявке запоминаем прокрутку списка детей и текст поиска, чтобы после галочки ничего не прыгало
+  var zl = main.querySelector(".zlist"), zlTop = zl ? zl.scrollTop : 0, zq = $("z-filter") ? $("z-filter").value : "";
   main.innerHTML = m;
   if (!anim && window.scrollY !== keepY) window.scrollTo(0, keepY);
+  if (zl && main.querySelector(".zlist")) {
+    if (zq) { $("z-filter").value = zq; var q = zq.trim().toLowerCase(); main.querySelectorAll(".zk").forEach(function (el) { el.style.display = !q || el.dataset.n.indexOf(q) >= 0 ? "" : "none"; }); }
+    main.querySelector(".zlist").scrollTop = zlTop;
+  }
   if (anim) {
     // Блоки появляются по очереди и выезжают с той стороны, куда переключили вкладку.
     main.style.setProperty("--dx", (tabDir * 28) + "px");
