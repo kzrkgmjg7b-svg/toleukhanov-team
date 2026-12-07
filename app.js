@@ -19,17 +19,96 @@ var reviews = [], lastRev = "", lastRevAdd = null;
 var payments = {}, onlyDebt = false;
 var MONTHS_N = ["Январь", "Февраль", "Март", "Апрель", "Май", "Июнь", "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь"];
 async function loadPayments() {
-  if (!canEdit || !sb || !sb.from) { payments = {}; notes = {}; return; }
+  if (!canEdit || !sb || !sb.from) { payments = {}; notes = {}; details = {}; return; }
   try {
     var r = await sb.from("payments").select("month,kid_id,amount");
     payments = {};
     if (!r.error) r.data.forEach(function (p) { (payments[p.month] = payments[p.month] || {})[p.kid_id] = p.amount; });
   } catch (e) { payments = {}; }
+  // Данные детей для заявок (дата рождения, вес, кю…) — только для тренера
+  try { var kd = await sb.from("kid_details").select("*"); details = {}; if (!kd.error) kd.data.forEach(function (x) { details[x.kid_id] = x; }); }
+  catch (e) { details = {}; }
   // Причины баллов от тренера — тоже только для тренера
   try { var bn = await sb.from("bonus_notes").select("id,reason"); notes = {}; if (!bn.error) bn.data.forEach(function (x) { notes[x.id] = x.reason; }); }
   catch (e) { notes = {}; }
 }
 var notes = {};
+
+// ---------- Заявка на турнир (только тренер) ----------
+// details[kidId] = {birth, weight, kyu, gender, category} — хранится в закрытой таблице kid_details.
+var details = {};
+function lsGet(k, d) { try { var v = localStorage.getItem("tt_" + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } }
+function lsSet(k, v) { try { localStorage.setItem("tt_" + k, JSON.stringify(v)); } catch (e) {} }
+var Z = lsGet("zayavka", {date: today(), place: "г. Өскемен", team: "Toleukhanov «Seiken» Team", coach: "Төлеуханов Әли", sel: {}});
+Z.sel = Z.sel || {};
+function zSave() { lsSet("zayavka", Z); }
+function ddmmyyyy(iso) { if (!iso) return ""; var p = String(iso).split("-"); return p[2] + "." + p[1] + "." + p[0]; }
+// Полных лет на дату турнира
+function ageOn(birth, d) { if (!birth || !d) return ""; var b = birth.split("-"), t = d.split("-"), a = +t[0] - +b[0]; if (t[1] + t[2] < b[1] + b[2]) a--; return a; }
+// Подсказка категории по возрасту: 4-5, 6-7, 8-9 лет… (+ «(дев)» для девочек). Вес тренер дописывает сам.
+function catHint(age, g) { if (age === "") return "напр. 8-9 лет -30кг"; var lo = age - (age % 2); return lo + "-" + (lo + 1) + " лет …кг" + (g === "f" ? " (дев)" : ""); }
+function zKids() { return kids.slice().sort(function (a, b) { return String(a.name).localeCompare(String(b.name), "ru"); }); }
+function zSelected() {
+  return kids.filter(function (k) { return Z.sel[k.id]; }).sort(function (a, b) {
+    var x = (details[a.id] || {}).birth || "", y = (details[b.id] || {}).birth || "";
+    if (x && y && x !== y) return x < y ? 1 : -1; // младшие сверху, как в вашей заявке
+    if (!!x !== !!y) return x ? -1 : 1;
+    return String(a.name).localeCompare(String(b.name), "ru");
+  });
+}
+function vZ() {
+  var sel = zSelected(), h = "";
+  h += '<div class="card"><h3>📝 Заявка на турнир <span class="mut">(видите только вы)</span></h3>' +
+    '<label class="fld"><span>Дата турнира</span><input type="date" data-c="zset" data-k="date" value="' + esc(Z.date) + '"></label>' +
+    '<label class="fld"><span>Где проходит (в тексте: «на участие в турнире … который пройдет»)</span><input data-c="zset" data-k="place" value="' + esc(Z.place) + '"></label>' +
+    '<div class="row"><label class="fld"><span>Команда</span><input data-c="zset" data-k="team" value="' + esc(Z.team) + '"></label>' +
+    '<label class="fld"><span>Тренер (в таблице)</span><input data-c="zset" data-k="coach" value="' + esc(Z.coach) + '"></label></div></div>';
+  h += '<div class="card"><h3>Кто едет: ' + sel.length + '</h3><input id="z-filter" placeholder="🔍 Найти ребёнка">' +
+    '<div class="row"><button class="g" data-a="zall">Выбрать всех</button><button class="g" data-a="znone">Снять всех</button></div><div class="zlist">' +
+    zKids().map(function (k) { return '<label class="zk" data-n="' + esc(String(k.name).toLowerCase()) + '"><input type="checkbox" data-c="zsel" data-id="' + esc(k.id) + '"' + (Z.sel[k.id] ? " checked" : "") + '> ' + esc(k.name) + '</label>'; }).join("") + '</div></div>';
+  if (sel.length) {
+    h += '<div class="card"><h3>Данные для заявки</h3><p class="mut">Заполняются один раз и запоминаются. Возраст считается сам на дату турнира.</p>';
+    sel.forEach(function (k) {
+      var d = details[k.id] || {}, age = ageOn(d.birth, Z.date);
+      h += '<div class="zrow"><div class="zn"><b>' + esc(k.name) + '</b><span class="mut">' + (age !== "" ? age + " лет" : "нет даты рождения") + '</span></div>' +
+        '<div class="row"><label class="fld"><span>Дата рождения</span><input type="date" data-c="zd" data-zf="birth" data-id="' + esc(k.id) + '" value="' + esc(d.birth || "") + '"></label>' +
+        '<label class="fld" style="max-width:90px"><span>Вес, кг</span><input type="number" step="0.1" data-c="zd" data-zf="weight" data-id="' + esc(k.id) + '" value="' + esc(d.weight == null ? "" : d.weight) + '"></label></div>' +
+        '<div class="row"><label class="fld" style="max-width:80px"><span>Кю</span><input type="number" data-c="zd" data-zf="kyu" data-id="' + esc(k.id) + '" value="' + esc(d.kyu == null ? "" : d.kyu) + '"></label>' +
+        '<label class="fld" style="max-width:90px"><span>Пол</span><select data-c="zd" data-zf="gender" data-id="' + esc(k.id) + '"><option value=""' + (!d.gender ? " selected" : "") + '>—</option><option value="m"' + (d.gender === "m" ? " selected" : "") + '>м</option><option value="f"' + (d.gender === "f" ? " selected" : "") + '>д</option></select></label>' +
+        '<label class="fld"><span>Весовая категория</span><input data-c="zd" data-zf="category" data-id="' + esc(k.id) + '" value="' + esc(d.category || "") + '" placeholder="' + esc(catHint(age, d.gender)) + '"></label></div></div>';
+    });
+    h += '<button class="btn" style="width:100%;margin-top:10px" data-a="zdocx">⬇️ Скачать Word (' + sel.length + ')</button></div>';
+  }
+  return h;
+}
+function xmlEsc(s) { return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
+function loadScript(src) { return new Promise(function (res, rej) { var s = document.createElement("script"); s.src = src; s.onload = res; s.onerror = rej; document.head.appendChild(s); }); }
+// Собираем Word по вашему образцу: шаблон zayavka-template.docx, строка таблицы повторяется для каждого ребёнка.
+async function makeDocx(btn) {
+  var sel = zSelected();
+  if (!sel.length) { alert("Отметьте детей, которые едут."); return; }
+  var old = btn.textContent; btn.disabled = true; btn.textContent = "Собираю файл…";
+  try {
+    if (!window.JSZip) await loadScript("https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js");
+    var buf = await (await fetch("zayavka-template.docx?v=1")).arrayBuffer();
+    var zip = await JSZip.loadAsync(buf), xml = await zip.file("word/document.xml").async("string");
+    xml = xml.split("{PLACE}").join(xmlEsc(Z.place)).split("{DATE}").join(xmlEsc(ddmmyyyy(Z.date))).split("{TEAM}").join(xmlEsc(Z.team));
+    var row = xml.match(/<w:tr[ >](?:(?!<w:tr[ >])[\s\S])*?\{FIO\}[\s\S]*?<\/w:tr>/)[0];
+    var rows = sel.map(function (k) {
+      var d = details[k.id] || {}, vals = {FIO: k.name, BD: ddmmyyyy(d.birth), AGE: ageOn(d.birth, Z.date), CAT: d.category || "", W: d.weight == null ? "" : d.weight, KYU: d.kyu == null ? "" : d.kyu, COACH: Z.coach};
+      var r = row; Object.keys(vals).forEach(function (key) { r = r.split("{" + key + "}").join(xmlEsc(vals[key])); }); return r;
+    }).join("");
+    xml = xml.split(row).join(rows);
+    zip.file("word/document.xml", xml, {createFolders: false});
+    Object.keys(zip.files).forEach(function (n) { if (zip.files[n].dir) zip.remove(n); }); // без записей-папок: так файл открывается везде
+    var blob = await zip.generateAsync({type: "blob", compression: "DEFLATE", mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document"});
+    var a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "Заявка " + ddmmyyyy(Z.date) + ".docx";
+    document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+    var miss = sel.filter(function (k) { var d = details[k.id] || {}; return !d.birth || d.weight == null || !d.category; }).map(function (k) { return k.name; });
+    if (miss.length) setTimeout(function () { alert("Файл готов. Не все данные заполнены у: " + miss.join(", ") + ". Эти клетки в Word будут пустыми."); }, 300);
+  } catch (e) { console.error(e); alert("Не удалось собрать файл. Проверьте интернет и попробуйте ещё раз."); }
+  btn.disabled = false; btn.textContent = old;
+}
 function uid() { return (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : "xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx".replace(/x/g, function () { return (Math.random() * 16 | 0).toString(16); }); }
 function seasonEvents(k, s) { return (k.events || []).filter(function (e) { return e.date && seasonOf(e.date) === s; }); }
 var MONTHS = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"];
@@ -300,7 +379,15 @@ function render() {
   if (busy()) { pend = 1; return; } pend = 0;
   var ss = seasons(); if (ss.indexOf(season) < 0) season = ss[0];
   // Вкладки строятся один раз, чтобы красная «таблетка» плавно переезжала.
-  if (!$("pill")) $("tabs").innerHTML = '<span class="pill" id="pill"></span>' + [["r", "Рейтинг"], ["j", "Журнал"], ["h", "История"]].map(function (t) { return '<button data-a="tab" data-t="' + t[0] + '">' + t[1] + '</button>'; }).join("");
+  // Вкладка «Заявка» есть только у тренера
+  var tdefs = [["r", "Рейтинг"], ["j", "Журнал"], ["h", "История"]].concat(canEdit ? [["z", "Заявка"]] : []);
+  TABS = tdefs.map(function (t) { return t[0]; });
+  if (TABS.indexOf(tab) < 0) tab = "r";
+  if ($("tabs").dataset.k !== TABS.join()) {
+    $("tabs").dataset.k = TABS.join();
+    $("tabs").innerHTML = '<span class="pill" id="pill"></span>' + tdefs.map(function (t) { return '<button data-a="tab" data-t="' + t[0] + '">' + t[1] + '</button>'; }).join("");
+    $("pill").style.width = "calc((100% - " + (8 + 4 * (TABS.length - 1)) + "px) / " + TABS.length + ")";
+  }
   $("tabs").querySelectorAll("button").forEach(function (b) { b.classList.toggle("on", b.dataset.t === tab); });
   $("pill").style.transform = "translateX(calc(" + TABS.indexOf(tab) + " * (100% + 4px)))";
   var anim = animNext && !reduceMotion(); animNext = false;
@@ -312,7 +399,7 @@ function render() {
   else if (state === "nolib") m = msg("Нет связи", "Не удалось загрузить нужный модуль. Проверьте интернет и обновите страницу.");
   else if (state === "loading") m = '<p class="mut">Загрузка…</p>';
   else if (state === "error") m = msg("Не удалось загрузить данные", "Проверьте интернет и обновите страницу. Если вы тренер и ошибка не проходит — откройте supabase.com: бесплатный проект мог «уснуть», нажмите там Restore.", true);
-  else m = tab === "r" ? vR() : tab === "j" ? vJ() : vH();
+  else m = tab === "r" ? vR() : tab === "j" ? vJ() : tab === "z" ? vZ() : vH();
   // Сохраняем место прокрутки, чтобы страница не прыгала вверх после сохранения
   var keepY = window.scrollY;
   main.innerHTML = m;
@@ -560,6 +647,9 @@ document.addEventListener("click", function (e) {
     att[dd] = day; render();
     sb.from("att").upsert({day: dd, s: day}).then(function (r) { if (r.error) { console.error(r.error); alert("Не удалось сохранить отметку."); reload(); } });
   }
+  else if (a === "zall") { kids.forEach(function (k) { Z.sel[k.id] = true; }); zSave(); render(); }
+  else if (a === "znone") { Z.sel = {}; zSave(); render(); }
+  else if (a === "zdocx") { makeDocx(b); }
   else if (a === "addbonus") {
     var bk = kids.find(function (x) { return x.id === d.k; }), pts = parseInt($("bn-pts").value, 10), bdate = $("bn-date").value || today(), reason = $("bn-reason").value.trim();
     if (!bk) return;
@@ -661,6 +751,22 @@ document.addEventListener("change", function (e) {
   else if (c === "jd") { jd = t.value || today(); render(); }
   else if (c === "jm") { jm = t.value || jm; t.blur(); render(); }
   else if (c === "onlydebt") { onlyDebt = t.checked; t.blur(); render(); }
+  // ---- Заявка ----
+  else if (c === "zset") { Z[t.dataset.k] = t.value.trim() || (t.dataset.k === "date" ? today() : ""); zSave(); t.blur(); render(); }
+  else if (c === "zsel") { if (t.checked) Z.sel[t.dataset.id] = true; else delete Z.sel[t.dataset.id]; zSave(); t.blur(); render(); }
+  else if (c === "zd" && canEdit) {
+    var zid = t.dataset.id, zf = t.dataset.zf, raw = t.value.trim(), zv;
+    if (zf === "weight") zv = raw === "" ? null : parseFloat(raw.replace(",", "."));
+    else if (zf === "kyu") zv = raw === "" ? null : parseInt(raw, 10);
+    else zv = raw === "" ? null : raw;
+    if (zv !== null && typeof zv === "number" && isNaN(zv)) { alert("Введите число."); return; }
+    var row = Object.assign({kid_id: zid, birth: null, weight: null, kyu: null, gender: null, category: null}, details[zid] || {});
+    row[zf] = zv; delete row.updated_at; details[zid] = row;
+    sb.from("kid_details").upsert(row).then(function (r) {
+      if (r.error) { console.error(r.error); alert("Не удалось сохранить." + (/kid_details/.test(r.error.message) ? "\nЗапустите в Supabase файл обновление-заявки.sql" : "\n" + r.error.message)); }
+    });
+    if (zf === "birth" || zf === "gender") { t.blur(); render(); } // пересчитать возраст и подсказку
+  }
   else if (c === "cdate" && canEdit) {
     var cc1 = cc(t.dataset.id), nd = t.value;
     if (!cc1 || !nd || nd === cc1.date) return;
@@ -706,6 +812,13 @@ document.addEventListener("submit", async function (e) {
   }
   if (document.activeElement) document.activeElement.blur();
   loginOpen = false; render();
+});
+
+// Поиск ребёнка в заявке — без перерисовки, просто прячем лишних
+document.addEventListener("input", function (e) {
+  if (e.target.id !== "z-filter") return;
+  var q = e.target.value.trim().toLowerCase();
+  document.querySelectorAll(".zk").forEach(function (el) { el.style.display = !q || el.dataset.n.indexOf(q) >= 0 ? "" : "none"; });
 });
 
 document.addEventListener("keydown", function (e) {
